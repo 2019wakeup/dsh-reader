@@ -61,3 +61,14 @@ test('PDF batching keeps dense formula pages in smaller units', async () => {
   assert.ok(batches.every((batch) => batch.reduce((sum, unit) => sum + unit.text.length, 0) <= 1200))
   assert.equal(batches.flat().length, 10)
 })
+
+test('PDF block locate centers the ring rather than the page', async () => {
+  const { scrollIntoViewCentered } = await import('../src/client/util.js')
+  const calls = []
+  const node = { scrollIntoView: (options) => calls.push(options) }
+  assert.equal(scrollIntoViewCentered(node, false), true)
+  assert.deepEqual(calls[0], { block: 'center', inline: 'nearest', behavior: 'smooth' })
+  assert.equal(scrollIntoViewCentered(node, true), true)
+  assert.equal(calls[1].behavior, 'auto')
+  assert.equal(scrollIntoViewCentered(null), false)
+})

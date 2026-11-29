@@ -1025,8 +1025,13 @@ export function ReaderView(props) {
     ring.style.width = `${block.bbox.w * 100}%`
     ring.style.height = `${block.bbox.h * 100}%`
     target.appendChild(ring)
-    setTimeout(() => ring.remove(), 1400)
-    if (target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // Scroll the ring, not the whole page: the page is already visible, while
+    // the highlighted paragraph can sit far below/above the viewport.
+    const reduceMotion = prefs.motion === 'off' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    requestAnimationFrame(() => {
+      scrollIntoViewCentered(ring, reduceMotion)
+    })
+    setTimeout(() => ring.remove(), 1800)
   }
 
   const scrollReading = (direction) => {
