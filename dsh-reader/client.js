@@ -7208,7 +7208,7 @@ function PdfPane(props) {
   )
 }
 
-const READER_VERSION = '0.16.2'
+const READER_VERSION = '0.16.3'
 
 class ReaderBoundary extends React.Component {
   constructor(props) {
