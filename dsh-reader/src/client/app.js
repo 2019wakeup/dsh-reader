@@ -1008,7 +1008,10 @@ export function ReaderView(props) {
   }
 
   const focusPdfBlock = (block) => {
-    const target = pageRef.current
+    const current = contentRef.current
+    const target = current?.classList?.contains('rd-pdf-page')
+      ? current
+      : current?.querySelector?.(`.rd-pdf-page[data-page="${page}"]`)
     if (!target || !block?.bbox) return
     const ring = document.createElement('div')
     ring.className = 'rd-pdf-block-hl'

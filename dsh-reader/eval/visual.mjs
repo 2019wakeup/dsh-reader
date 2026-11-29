@@ -1676,6 +1676,22 @@ async function main() {
     })
     await page.waitForFunction(() => !document.querySelector('.rd-card'), { timeout: 8000 }).catch(() => {})
     await page.waitForFunction(() => !document.querySelector('.rd-toast'), { timeout: 8000 }).catch(() => {})
+    await clickAny('.rd-toolbar button', ['译', 'Translate'])
+    const pdfDrawerBlock = await page
+      .waitForSelector('.rd-drawer .rd-drawer-item', { timeout: 15000 })
+      .then(() => true)
+      .catch(() => false)
+    if (pdfDrawerBlock) {
+      await page.click('.rd-drawer .rd-drawer-item')
+      const located = await page
+        .waitForSelector('.rd-pdf-block-hl', { timeout: 3000 })
+        .then(() => true)
+        .catch(() => false)
+      record('pdf source block locates on the page', located, '')
+      await clickAny('.rd-drawer-head button', ['×'])
+    } else {
+      record('pdf source block locates on the page', false, 'translation drawer did not open')
+    }
 
     await clickAny('.rd-toolbar button', ['←'])
     await page.waitForSelector('.rd-library', { timeout: 8000 })
