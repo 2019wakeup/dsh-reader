@@ -19,5 +19,7 @@ export function defaultPrefs() {
     translateTo: 'zh',
     guideDepth: 'standard',
     motion: 'system',
+    pdfPrefetch: true,
+    staleBadge: true,
   }
 }

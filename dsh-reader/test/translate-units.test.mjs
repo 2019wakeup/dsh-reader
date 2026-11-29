@@ -125,3 +125,12 @@ test('a table cell containing a block falls back to translating the inner block'
   assert.equal(units[0].role, 'body')
   host.remove()
 })
+
+test('translation-only blocks carry the target language', () => {
+  const host = mount('<p>原文内容</p>')
+  const html = buildTranslatedOnlyHtml(host.innerHTML, () => '译文内容', 'zh')
+  const output = mount(html)
+  assert.equal(output.querySelector('p').lang, 'zh')
+  output.remove()
+  host.remove()
+})

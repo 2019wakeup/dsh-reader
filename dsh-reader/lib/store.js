@@ -16,7 +16,18 @@ const BACKUP_KEEP = 5
 let backupSequence = 0
 
 export function emptyStore() {
-  return { version: 2, revision: 0, prefs: defaultPrefs(), glossary: { version: 1, terms: [] }, concepts: {}, docs: {}, reading: {}, debug: { lastSent: [], lastError: null, errors: [] } }
+  return {
+    version: 2,
+    revision: 0,
+    prefs: defaultPrefs(),
+    glossary: { version: 1, terms: [] },
+    translationStats: emptyTranslationStats(),
+    translationFeedback: [],
+    concepts: {},
+    docs: {},
+    reading: {},
+    debug: { lastSent: [], lastError: null, errors: [] },
+  }
 }
 
 function isRecord(value) {
@@ -50,6 +61,8 @@ function normalizePrefs(raw) {
     translateTo: TRANSLATE_LANGUAGES.includes(raw.translateTo) ? raw.translateTo : base.translateTo,
     guideDepth: ['quick', 'standard'].includes(raw.guideDepth) ? raw.guideDepth : base.guideDepth,
     motion: ['system', 'full', 'off'].includes(raw.motion) ? raw.motion : base.motion,
+    pdfPrefetch: typeof raw.pdfPrefetch === 'boolean' ? raw.pdfPrefetch : base.pdfPrefetch,
+    staleBadge: typeof raw.staleBadge === 'boolean' ? raw.staleBadge : base.staleBadge,
   }
 }
 
@@ -211,6 +224,43 @@ function normalizeReading(raw) {
   return Object.fromEntries(entries.slice(0, MAX_READING_SESSIONS))
 }
 
+export function emptyTranslationStats() {
+  return { requests: 0, blocks: 0, chars: 0, cacheHits: 0, generated: 0, failed: 0, totalMs: 0, updatedAt: 0 }
+}
+
+function normalizeTranslationStats(raw) {
+  const base = emptyTranslationStats()
+  if (!isRecord(raw)) return base
+  const number = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0)
+  return {
+    requests: number(raw.requests),
+    blocks: number(raw.blocks),
+    chars: number(raw.chars),
+    cacheHits: number(raw.cacheHits),
+    generated: number(raw.generated),
+    failed: number(raw.failed),
+    totalMs: number(raw.totalMs),
+    updatedAt: number(raw.updatedAt),
+  }
+}
+
+function normalizeTranslationFeedback(raw) {
+  if (!Array.isArray(raw)) return []
+  const categories = new Set(['term', 'omission', 'addition', 'format', 'tone', 'other'])
+  return raw
+    .filter((item) => isRecord(item))
+    .slice(-100)
+    .map((item, index) => ({
+      id: typeof item.id === 'string' && item.id ? item.id.slice(0, 120) : `fb-${index}`,
+      docKey: typeof item.docKey === 'string' ? item.docKey.slice(0, 200) : '',
+      lang: typeof item.lang === 'string' ? item.lang.slice(0, 16) : 'zh',
+      contentHash: typeof item.contentHash === 'string' ? item.contentHash.slice(0, 300) : '',
+      category: categories.has(item.category) ? item.category : 'other',
+      note: typeof item.note === 'string' ? item.note.slice(0, 500) : '',
+      at: Number.isFinite(item.at) ? item.at : 0,
+    }))
+}
+
 function normalizeV2(raw) {
   const base = emptyStore()
   return {
@@ -218,6 +268,8 @@ function normalizeV2(raw) {
     revision: Number.isFinite(raw.revision) ? raw.revision : 0,
     prefs: normalizePrefs(raw.prefs),
     glossary: normalizeGlossary(raw.glossary),
+    translationStats: normalizeTranslationStats(raw.translationStats),
+    translationFeedback: normalizeTranslationFeedback(raw.translationFeedback),
     concepts: isRecord(raw.concepts) ? raw.concepts : base.concepts,
     docs: normalizeDocs(raw.docs),
     reading: normalizeReading(raw.reading),

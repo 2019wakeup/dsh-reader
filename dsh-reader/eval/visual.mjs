@@ -1571,6 +1571,18 @@ async function main() {
     await new Promise((resolve) => setTimeout(resolve, 300))
     const theme = await page.evaluate(() => document.querySelector('.rd-root').className)
     record('theme applies', settingsClicked && theme.includes('rd-theme-dark'), theme)
+    const translationSettings = await page.evaluate(() => {
+      const text = document.querySelector('.rd-drawer')?.textContent || ''
+      const buttons = [...document.querySelectorAll('.rd-drawer button')].map((node) => node.textContent || '')
+      return {
+        stats: text.includes('缓存命中') || text.includes('Cache hits'),
+        cache: buttons.some((label) => /清空全部|Clear all/.test(label)),
+        glossary: Boolean(document.querySelector('.rd-drawer input[placeholder*="搜索术语"], .rd-drawer input[placeholder*="Search terms"]')),
+        scope: [...document.querySelectorAll('.rd-drawer select option')].some((option) => /本书|This book/.test(option.textContent || '')),
+      }
+    })
+    record('translation stats/cache settings present', translationSettings.stats && translationSettings.cache, JSON.stringify(translationSettings))
+    record('glossary search and book scope present', translationSettings.glossary && translationSettings.scope, '')
     await shot('06-settings-dark')
 
     await page.keyboard.down('Meta')

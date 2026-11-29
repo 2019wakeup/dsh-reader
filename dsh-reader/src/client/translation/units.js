@@ -116,21 +116,22 @@ export function renderUnitFragment(unit, translation) {
 }
 
 /** Replace a block's children with the translated fragment; preserve the block attrs/id. */
-export function applyUnitTranslation(unit, translation) {
+export function applyUnitTranslation(unit, translation, lang = '') {
   const fragment = renderUnitFragment(unit, translation)
   if (!fragment) return false
   unit.node.replaceChildren(fragment)
+  if (lang) unit.node.lang = lang
   return true
 }
 
 /** Build the translation-only HTML for a chapter while preserving block structure. */
-export function buildTranslatedOnlyHtml(html, resolve) {
+export function buildTranslatedOnlyHtml(html, resolve, lang = '') {
   if (typeof document === 'undefined') return String(html || '')
   const container = document.createElement('div')
   container.innerHTML = String(html || '')
   for (const unit of extractUnits(container, { limit: 20000 })) {
     const translated = resolve ? resolve(unit.hash) : ''
-    if (translated) applyUnitTranslation(unit, translated)
+    if (translated) applyUnitTranslation(unit, translated, lang)
   }
   return container.innerHTML
 }

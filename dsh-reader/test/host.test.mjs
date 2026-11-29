@@ -1513,3 +1513,78 @@ test('a finished explanation is still stored with the explanations last-sent tra
   assert.equal(store.debug.lastError, null, 'a success leaves no failure breadcrumb')
   assert.equal(store.debug.errors.length, 0)
 })
+
+test('translation stats increment and reset', async (t) => {
+  const llmReply = () => '{"translations":{"h1":"译文"}}'
+  const { call } = await setup(t, { llmReply })
+  await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'doc/upsert', docKey: 'fp-stats', path: 'a.md' }),
+  })
+  await call('/dsh-reader-live/api/translate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ docKey: 'fp-stats', target: 'zh', from: 'en', segments: [{ id: 'h1', text: 'hello' }] }),
+  })
+  const store = (await (await call('/dsh-reader-live/api/store?sessionId=s1')).json()).store
+  assert.equal(store.translationStats.requests, 1)
+  assert.equal(store.translationStats.generated, 1)
+  assert.equal(store.translationStats.blocks, 1)
+  const reset = await (await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'translation/stats/reset' }),
+  })).json()
+  assert.equal(reset.store.translationStats.requests, 0)
+})
+
+test('translation/clear without docKey clears every doc but keeps overrides', async (t) => {
+  const { cwd, call } = await setup(t)
+  await fs.mkdir(path.join(cwd, '.dsh-reader'), { recursive: true })
+  await fs.writeFile(
+    path.join(cwd, '.dsh-reader/store.json'),
+    JSON.stringify({
+      version: 2,
+      prefs: {},
+      concepts: {},
+      docs: {
+        a: { path: 'a.md', translations: { zh: { h1: 'A' } }, translationOverrides: { zh: { h1: { text: '用户', at: 1 } } } },
+        b: { path: 'b.md', translations: { en: { h2: 'B' } } },
+      },
+    }),
+  )
+  const result = await (await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'translation/clear' }),
+  })).json()
+  assert.deepEqual(result.store.docs.a.translations, {})
+  assert.deepEqual(result.store.docs.b.translations, {})
+  assert.equal(result.store.docs.a.translationOverrides.zh.h1.text, '用户')
+})
+
+test('feedback and glossary import mutations persist normalized data', async (t) => {
+  const { call } = await setup(t)
+  const feedback = await (await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({
+      op: 'translation/feedback',
+      docKey: 'fp1',
+      lang: 'zh',
+      contentHash: 'h1',
+      category: 'term',
+      note: '术语不对',
+    }),
+  })).json()
+  assert.equal(feedback.store.translationFeedback.length, 1)
+  assert.equal(feedback.store.translationFeedback[0].category, 'term')
+  const imported = await (await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({
+      op: 'glossary/import',
+      terms: [
+        { term: 'CAP', translation: 'CAP 定理', scope: 'global' },
+        { term: 'CAP', translation: '重复', scope: 'global' },
+      ],
+    }),
+  })).json()
+  assert.equal(imported.store.glossary.terms.length, 1)
+  assert.equal(imported.store.glossary.terms[0].translation, '重复')
+})

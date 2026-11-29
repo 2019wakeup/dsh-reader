@@ -1160,7 +1160,57 @@ const ZH = {
   'label.glossaryTranslation': '指定译法',
   'label.glossaryInvalid': '术语和译法都不能为空。',
   'label.glossarySaved': '术语已保存。',
+  'label.glossaryScope': '作用域',
+  'label.glossaryGlobal': '全局',
+  'label.glossaryBook': '本书',
+  'label.glossaryCase': '区分大小写',
+  'label.glossaryNote': '备注',
+  'label.glossarySearch': '搜索术语',
+  'label.glossaryImport': '导入 JSON/CSV',
+  'label.glossaryExportJson': '导出 JSON',
+  'label.glossaryExportCsv': '导出 CSV',
+  'label.glossaryConflict': '同作用域下已有相同术语但译法不同，仍要保存吗？',
+  'label.glossaryImported': '已导入 {n} 条术语。',
+  'label.glossaryImportedWithErrors': '已导入 {n} 条，{e} 行有问题。',
+  'label.glossaryImportEmpty': '没有可导入的有效术语。',
+  'label.translationStats': '翻译统计',
+  'label.statsRequests': '请求',
+  'label.statsBlocks': '已译块',
+  'label.statsChars': '字符',
+  'label.statsCacheHits': '缓存命中',
+  'label.statsGenerated': '新译',
+  'label.statsFailed': '失败',
+  'label.statsAvg': '平均耗时',
+  'label.statsToken': 'Token 估算',
+  'label.statsReset': '重置统计',
+  'label.statsResetConfirm': '重置本工作区的翻译统计？',
+  'label.statsResetDone': '统计已重置。',
+  'label.translationCache': '翻译缓存',
+  'label.clearCacheLang': '清空本语言',
+  'label.clearCacheBook': '清空本书',
+  'label.clearCacheAll': '清空全部',
+  'label.clearCacheConfirm': '清空翻译缓存？用户改译默认保留。',
+  'label.cacheCleared': '缓存已清空。',
+  'label.exportFeedback': '导出反馈',
+  'label.autoPrefetch': 'PDF 预取下一页',
+  'label.staleBadge': '标记旧译文',
+  'label.glossaryEdit': '编辑术语',
+  'label.addToGlossary': '加入术语表',
+  'label.glossaryPrefilled': '已填入术语，请补充译法。',
+  'label.feedback': '反馈',
+  'label.feedbackTerm': '术语',
+  'label.feedbackOmission': '漏译',
+  'label.feedbackAddition': '多译',
+  'label.feedbackFormat': '格式',
+  'label.feedbackTone': '语气',
+  'label.feedbackOther': '其他',
+  'label.feedbackSaved': '反馈已保存。',
+  'label.override': '改译',
+  'label.overrideSaved': '改译已保存。',
+  'label.overrideHint': '点击保存后优先使用你的译文。',
+
   'action.add': '添加',
+  'action.saveFeedback': '保存反馈',
   'label.translateOffline': '网络离线，恢复后重试。',
   'label.translateRateLimited': '请求过多，正在退避重试…',
   'label.translateNoModel': '未配置可用模型，请先在设置里选择模型。',
@@ -1464,7 +1514,57 @@ const EN = {
   'label.glossaryTranslation': 'Preferred translation',
   'label.glossaryInvalid': 'Both the term and its translation are required.',
   'label.glossarySaved': 'Glossary term saved.',
+  'label.glossaryScope': 'Scope',
+  'label.glossaryGlobal': 'Global',
+  'label.glossaryBook': 'This book',
+  'label.glossaryCase': 'Case sensitive',
+  'label.glossaryNote': 'Note',
+  'label.glossarySearch': 'Search terms',
+  'label.glossaryImport': 'Import JSON/CSV',
+  'label.glossaryExportJson': 'Export JSON',
+  'label.glossaryExportCsv': 'Export CSV',
+  'label.glossaryConflict': 'A term with a different translation exists in this scope. Save anyway?',
+  'label.glossaryImported': 'Imported {n} terms.',
+  'label.glossaryImportedWithErrors': 'Imported {n} rows; {e} rows had errors.',
+  'label.glossaryImportEmpty': 'No valid terms to import.',
+  'label.translationStats': 'Translation stats',
+  'label.statsRequests': 'Requests',
+  'label.statsBlocks': 'Blocks',
+  'label.statsChars': 'Characters',
+  'label.statsCacheHits': 'Cache hits',
+  'label.statsGenerated': 'Generated',
+  'label.statsFailed': 'Failed',
+  'label.statsAvg': 'Avg time',
+  'label.statsToken': 'Token estimate',
+  'label.statsReset': 'Reset stats',
+  'label.statsResetConfirm': 'Reset translation stats for this workspace?',
+  'label.statsResetDone': 'Stats reset.',
+  'label.translationCache': 'Translation cache',
+  'label.clearCacheLang': 'Clear this language',
+  'label.clearCacheBook': 'Clear this book',
+  'label.clearCacheAll': 'Clear all',
+  'label.clearCacheConfirm': 'Clear translation cache? User overrides are kept by default.',
+  'label.cacheCleared': 'Cache cleared.',
+  'label.exportFeedback': 'Export feedback',
+  'label.autoPrefetch': 'Prefetch next PDF page',
+  'label.staleBadge': 'Mark stale translations',
+  'label.glossaryEdit': 'Edit term',
+  'label.addToGlossary': 'Add to glossary',
+  'label.glossaryPrefilled': 'Term added to the glossary form; fill in the translation.',
+  'label.feedback': 'Feedback',
+  'label.feedbackTerm': 'Terminology',
+  'label.feedbackOmission': 'Omission',
+  'label.feedbackAddition': 'Addition',
+  'label.feedbackFormat': 'Format',
+  'label.feedbackTone': 'Tone',
+  'label.feedbackOther': 'Other',
+  'label.feedbackSaved': 'Feedback saved.',
+  'label.override': 'Edit translation',
+  'label.overrideSaved': 'Translation override saved.',
+  'label.overrideHint': 'Saved overrides take priority over model output.',
+
   'action.add': 'Add',
+  'action.saveFeedback': 'Save feedback',
   'label.translateOffline': 'Offline; retry when the connection returns.',
   'label.translateRateLimited': 'Too many requests; backing off…',
   'label.translateNoModel': 'No model configured. Choose one in Settings first.',
@@ -2001,6 +2101,7 @@ const READER_CSS = `
 .rd-annotation-editor textarea{min-height:96px;max-height:min(34vh,260px);overflow:auto;overscroll-behavior:contain}
 .rd-card .rd-actions.rd-sticky-actions{position:sticky;bottom:-1px;z-index:2;background:var(--dsw-alias-bg-overlay);padding:8px 0 2px;margin-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
 .rd-trans-card{position:fixed;z-index:95;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.22);padding:12px 13px;overflow:auto}
+.rd-translation-edit textarea{box-sizing:border-box;font-family:inherit;line-height:1.5}
 .rd-trans{margin-top:6px;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:.92em;line-height:1.6}
 .rd-quote{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-radius:8px;padding:7px 9px;margin:0 0 8px;max-height:84px;overflow:auto}
 .rd-badge{font-size:10.5px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 7px;font-weight:400}
@@ -4892,21 +4993,22 @@ function renderUnitFragment(unit, translation) {
 }
 
 /** Replace a block's children with the translated fragment; preserve the block attrs/id. */
-function applyUnitTranslation(unit, translation) {
+function applyUnitTranslation(unit, translation, lang = '') {
   const fragment = renderUnitFragment(unit, translation)
   if (!fragment) return false
   unit.node.replaceChildren(fragment)
+  if (lang) unit.node.lang = lang
   return true
 }
 
 /** Build the translation-only HTML for a chapter while preserving block structure. */
-function buildTranslatedOnlyHtml(html, resolve) {
+function buildTranslatedOnlyHtml(html, resolve, lang = '') {
   if (typeof document === 'undefined') return String(html || '')
   const container = document.createElement('div')
   container.innerHTML = String(html || '')
   for (const unit of extractUnits(container, { limit: 20000 })) {
     const translated = resolve ? resolve(unit.hash) : ''
-    if (translated) applyUnitTranslation(unit, translated)
+    if (translated) applyUnitTranslation(unit, translated, lang)
   }
   return container.innerHTML
 }
@@ -4984,6 +5086,120 @@ function buildTranslationContext({ doc, docKey, chapter = 0, store = {}, beforeT
   contextCache.set(key, value)
   if (contextCache.size > 120) contextCache.delete(contextCache.keys().next().value)
   return value
+}
+
+
+
+function parseCsv(text) {
+  const rows = []
+  let row = []
+  let cell = ''
+  let quoted = false
+  const source = String(text || '')
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]
+    if (quoted) {
+      if (char === '"' && source[index + 1] === '"') {
+        cell += '"'
+        index += 1
+      } else if (char === '"') {
+        quoted = false
+      } else {
+        cell += char
+      }
+      continue
+    }
+    if (char === '"') {
+      quoted = true
+    } else if (char === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && source[index + 1] === '\n') index += 1
+      row.push(cell)
+      if (row.some((value) => value.trim())) rows.push(row)
+      row = []
+      cell = ''
+    } else {
+      cell += char
+    }
+  }
+  row.push(cell)
+  if (row.some((value) => value.trim())) rows.push(row)
+  return rows
+}
+
+/** Parse JSON or CSV glossary text into normalized terms plus row errors. */
+function parseGlossaryImport(text, { docKey = '' } = {}) {
+  let raw = []
+  const source = String(text || '').trim()
+  if (!source) return { terms: [], errors: ['empty input'] }
+  if (source.startsWith('[') || source.startsWith('{')) {
+    let parsed
+    try {
+      parsed = JSON.parse(source)
+    } catch (error) {
+      return { terms: [], errors: [`JSON: ${error.message}`] }
+    }
+    raw = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.terms) ? parsed.terms : []
+  } else {
+    const rows = parseCsv(source)
+    if (rows.length === 0) return { terms: [], errors: ['empty CSV'] }
+    const header = rows[0].map((value) => value.trim().toLowerCase())
+    const hasHeader = header.includes('term') && header.includes('translation')
+    const columns = hasHeader ? header : ['term', 'translation', 'scope', 'casesensitive', 'note']
+    const body = hasHeader ? rows.slice(1) : rows
+    raw = body.map((row) =>
+      Object.fromEntries(columns.map((column, index) => [column, row[index] ?? ''])),
+    )
+  }
+  const errors = []
+  const terms = []
+  const seen = new Set()
+  raw.forEach((item, index) => {
+    const term = normalizeGlossaryTerm({
+      term: item.term ?? item.source ?? '',
+      translation: item.translation ?? item.target ?? '',
+      scope: item.scope === docKey || item.scope === 'global' ? item.scope : item.scope === 'book' ? docKey : item.scope || 'global',
+      caseSensitive: item.caseSensitive === true || item.caseSensitive === 'true' || item.casesensitive === 'true',
+      note: item.note || '',
+    })
+    if (!term) {
+      errors.push(`row ${index + 1}: term and translation are required`)
+      return
+    }
+    const key = `${term.scope}\u0000${term.term.toLowerCase()}`
+    if (seen.has(key)) {
+      errors.push(`row ${index + 1}: duplicate ${term.term}`)
+      return
+    }
+    seen.add(key)
+    terms.push(term)
+  })
+  return { terms, errors }
+}
+
+function glossaryToCsv(terms) {
+  const escape = (value) => {
+    const text = String(value ?? '')
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+  }
+  const lines = [['term', 'translation', 'scope', 'caseSensitive', 'note'].join(',')]
+  for (const term of terms || []) {
+    lines.push([term.term, term.translation, term.scope, term.caseSensitive ? 'true' : 'false', term.note || ''].map(escape).join(','))
+  }
+  return lines.join('\n') + '\n'
+}
+
+function mergeGlossary(existing, incoming, docKey = '') {
+  const merged = normalizeGlossary(existing)
+  const byKey = new Map(merged.terms.map((term) => [`${term.scope}\u0000${term.term.toLowerCase()}`, term]))
+  for (const term of incoming || []) {
+    byKey.set(`${term.scope}\u0000${term.term.toLowerCase()}`, term)
+  }
+  const terms = [...byKey.values()]
+  if (terms.length > 500) terms.length = 500
+  return normalizeGlossary({ terms })
 }
 
 
@@ -6944,6 +7160,7 @@ function createPositionReporter(options = {}) {
 
 
 
+
 const VIEW_STATE_PREFIX = 'dsh-reader:view:'
 
 function viewStateKey(sessionId) {
@@ -7284,7 +7501,11 @@ function ReaderView(props) {
   const [cardSizes, setCardSizes] = React.useState({})
   const cardDragRef = React.useRef(null)
   const [noteDraft, setNoteDraft] = React.useState(null)
-  const [glossaryDraft, setGlossaryDraft] = React.useState({ term: '', translation: '' })
+  const [glossaryDraft, setGlossaryDraft] = React.useState({ term: '', translation: '', scope: 'global', caseSensitive: false, note: '' })
+  const [glossaryEditId, setGlossaryEditId] = React.useState('')
+  const [glossaryQuery, setGlossaryQuery] = React.useState('')
+  const [translationEdit, setTranslationEdit] = React.useState(null)
+  const glossaryImportRef = React.useRef(null)
   const [editing, setEditing] = React.useState(null)
   const [toast, setToast] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
@@ -8047,6 +8268,10 @@ function ReaderView(props) {
           setMapFullscreen(false)
           return
         }
+        if (translationEdit) {
+          setTranslationEdit(null)
+          return
+        }
         if (selectionTranslation) {
           setSelectionTranslation(null)
           return
@@ -8117,7 +8342,7 @@ function ReaderView(props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [doc, searchOpen, prefs.pageKeys, mapFullscreen])
+  }, [doc, searchOpen, prefs.pageKeys, mapFullscreen, translationEdit])
 
   React.useEffect(() => {
     const onPointerDown = (event) => {
@@ -8611,6 +8836,22 @@ function ReaderView(props) {
     )
   }
 
+  const resetGlossaryDraft = () => {
+    setGlossaryDraft({ term: '', translation: '', scope: 'global', caseSensitive: false, note: '' })
+    setGlossaryEditId('')
+  }
+
+  const editGlossaryTerm = (term) => {
+    setGlossaryEditId(term.id)
+    setGlossaryDraft({
+      term: term.term,
+      translation: term.translation,
+      scope: term.scope === docKey ? 'book' : term.scope || 'global',
+      caseSensitive: term.caseSensitive === true,
+      note: term.note || '',
+    })
+  }
+
   const saveGlossaryTerm = () => {
     const term = String(glossaryDraft.term || '').trim()
     const translation = String(glossaryDraft.translation || '').trim()
@@ -8618,9 +8859,28 @@ function ReaderView(props) {
       flash(t('label.glossaryInvalid'))
       return
     }
-    applyMutation({ op: 'glossary/upsert', term: { term, translation, scope: 'global' } })
+    const scope = glossaryDraft.scope === 'book' && docKey ? docKey : 'global'
+    const conflict = (store.glossary?.terms || []).find(
+      (item) =>
+        item.id !== glossaryEditId &&
+        item.scope === scope &&
+        item.term.toLowerCase() === term.toLowerCase() &&
+        item.translation !== translation,
+    )
+    if (conflict && !window.confirm(t('label.glossaryConflict'))) return
+    applyMutation({
+      op: 'glossary/upsert',
+      term: {
+        ...(glossaryEditId ? { id: glossaryEditId } : {}),
+        term,
+        translation,
+        scope,
+        caseSensitive: glossaryDraft.caseSensitive === true,
+        note: glossaryDraft.note || '',
+      },
+    })
       .then(() => {
-        setGlossaryDraft({ term: '', translation: '' })
+        resetGlossaryDraft()
         flash(t('label.glossarySaved'))
       })
       .catch((error) => reportError(error))
@@ -8628,6 +8888,129 @@ function ReaderView(props) {
 
   const removeGlossaryTerm = (id) => {
     applyMutation({ op: 'glossary/remove', id }).catch((error) => reportError(error))
+  }
+
+  const importGlossary = async (event) => {
+    const file = event.target.files && event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const parsed = parseGlossaryImport(await file.text(), { docKey })
+      if (parsed.terms.length === 0) {
+        flash(parsed.errors[0] || t('label.glossaryImportEmpty'))
+        return
+      }
+      await applyMutation({ op: 'glossary/import', terms: parsed.terms })
+      flash(
+        parsed.errors.length
+          ? t('label.glossaryImportedWithErrors').replace('{n}', parsed.terms.length).replace('{e}', parsed.errors.length)
+          : t('label.glossaryImported').replace('{n}', parsed.terms.length),
+      )
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  const exportGlossary = (format) => {
+    const terms = store.glossary?.terms || []
+    if (format === 'csv') {
+      downloadBlob(new Blob([glossaryToCsv(terms)], { type: 'text/csv;charset=utf-8' }), 'glossary.csv')
+    } else {
+      downloadBlob(
+        new Blob([JSON.stringify({ version: 1, terms }, null, 2)], { type: 'application/json' }),
+        'glossary.json',
+      )
+    }
+  }
+
+  const exportFeedback = () => {
+    const feedback = Array.isArray(store.translationFeedback) ? store.translationFeedback : []
+    downloadBlob(
+      new Blob([JSON.stringify({ version: 1, feedback }, null, 2)], { type: 'application/json' }),
+      'translation-feedback.json',
+    )
+  }
+
+  const clearTranslationCache = (scope) => {
+    if (!window.confirm(t('label.clearCacheConfirm'))) return
+    const op = scope === 'lang'
+      ? { op: 'translation/clear', docKey, lang: translationLang }
+      : scope === 'book'
+        ? { op: 'translation/clear', docKey }
+        : { op: 'translation/clear' }
+    applyMutation(op)
+      .then(() => {
+        translationCacheRef.current = { ...translationCacheRef.current, [translationLang]: {} }
+        setTranslationCache(translationCacheRef.current)
+        translationStaleRef.current.clear()
+        pdfFailedRef.current.clear()
+        setPdfFailed(0)
+        setTranslationTick((tick) => tick + 1)
+        flash(t('label.cacheCleared'))
+      })
+      .catch((error) => reportError(error))
+  }
+
+  const resetTranslationStats = () => {
+    if (!window.confirm(t('label.resetStatsConfirm'))) return
+    applyMutation({ op: 'translation/stats/reset' })
+      .then(() => flash(t('label.statsResetDone')))
+      .catch((error) => reportError(error))
+  }
+
+  const openTranslationEdit = (hash, source, translation, rect) => {
+    setTranslationEdit({
+      hash,
+      source,
+      translation: translation || '',
+      rect: rect || null,
+      category: 'other',
+      note: '',
+    })
+  }
+
+  const saveTranslationOverride = () => {
+    if (!translationEdit || !translationEdit.translation.trim()) return
+    const text = translationEdit.translation.trim()
+    applyMutation({
+      op: 'translation/override',
+      docKey,
+      lang: translationLang,
+      contentHash: translationEdit.hash,
+      text,
+    })
+      .then(() => {
+        translationCacheRef.current = {
+          ...translationCacheRef.current,
+          [translationLang]: {
+            ...(translationCacheRef.current[translationLang] || {}),
+            [translationEdit.hash]: text,
+          },
+        }
+        setTranslationCache(translationCacheRef.current)
+        translationStaleRef.current.delete(translationEdit.hash)
+        translationOverrideRef.current.add(translationEdit.hash)
+        setTranslationEdit(null)
+        flash(t('label.overrideSaved'))
+      })
+      .catch((error) => reportError(error))
+  }
+
+  const saveTranslationFeedback = () => {
+    if (!translationEdit) return
+    applyMutation({
+      op: 'translation/feedback',
+      docKey,
+      lang: translationLang,
+      contentHash: translationEdit.hash,
+      category: translationEdit.category,
+      note: translationEdit.note,
+    })
+      .then(() => {
+        setTranslationEdit(null)
+        flash(t('label.feedbackSaved'))
+      })
+      .catch((error) => reportError(error))
   }
 
   const saveConceptEdit = async () => {
@@ -9102,6 +9485,71 @@ function ReaderView(props) {
     return full.slice(start, end).trim().slice(0, 200)
   }
 
+  const renderTranslationEdit = () => {
+    if (!translationEdit) return null
+    const style = translationEdit.rect
+      ? placePanel(translationEdit.rect, 320)
+      : { left: '50%', top: '16%', transform: 'translateX(-50%)', width: 360, maxHeight: '60vh' }
+    return h(
+      'div',
+      {
+        className: 'rd-trans-card rd-translation-edit',
+        style: { ...style, padding: '12px 13px' },
+        onClick: (event) => event.stopPropagation(),
+        role: 'dialog',
+        'aria-label': t('label.override'),
+      },
+      h('div', { style: { fontSize: '12.5px', fontWeight: 600 } }, t('label.override')),
+      h('div', { className: 'rd-muted', style: { fontSize: '11px', marginTop: '4px', lineHeight: 1.5 } }, translationEdit.source.slice(0, 180)),
+      h('textarea', {
+        className: 'rd-input',
+        value: translationEdit.translation,
+        onChange: (event) => setTranslationEdit({ ...translationEdit, translation: event.target.value }),
+        style: { width: '100%', height: '84px', marginTop: '8px', padding: '6px 8px', resize: 'vertical' },
+        'aria-label': t('label.override'),
+      }),
+      h('div', { className: 'rd-muted', style: { fontSize: '11px', marginTop: '6px' } }, t('label.overrideHint')),
+      h(
+        'div',
+        { className: 'rd-actions', style: { marginTop: '8px', flexWrap: 'wrap' } },
+        h('button', { className: 'rd-btn', onClick: saveTranslationOverride }, t('action.save')),
+        h('button', { className: 'rd-btn ghost', onClick: () => setTranslationEdit(null) }, t('action.close')),
+      ),
+      h('div', { className: 'rd-setting-title', style: { fontSize: '12px', marginTop: '12px' } }, t('label.feedback')),
+      h(
+        'select',
+        {
+          className: 'rd-select',
+          value: translationEdit.category,
+          onChange: (event) => setTranslationEdit({ ...translationEdit, category: event.target.value }),
+          'aria-label': t('label.feedback'),
+          style: { width: '100%', marginTop: '4px' },
+        },
+        [
+          ['term', 'label.feedbackTerm'],
+          ['omission', 'label.feedbackOmission'],
+          ['addition', 'label.feedbackAddition'],
+          ['format', 'label.feedbackFormat'],
+          ['tone', 'label.feedbackTone'],
+          ['other', 'label.feedbackOther'],
+        ].map(([value, key]) => h('option', { key: value, value }, t(key))),
+      ),
+      h('input', {
+        className: 'rd-input',
+        placeholder: t('label.glossaryNote'),
+        value: translationEdit.note,
+        onChange: (event) => setTranslationEdit({ ...translationEdit, note: event.target.value }),
+        style: { width: '100%', marginTop: '6px' },
+        'aria-label': t('label.feedback'),
+      }),
+      h(
+        'div',
+        { className: 'rd-actions', style: { marginTop: '6px' } },
+        h('button', { className: 'rd-btn ghost', onClick: saveTranslationFeedback }, t('action.saveFeedback')),
+      ),
+    )
+  }
+
   const renderSelectionTranslation = () => {
     if (!selectionTranslation) return null
     const style = placePanel(selectionTranslation.rect, 220)
@@ -9211,10 +9659,18 @@ function ReaderView(props) {
   const translationFrom = prefs.translateFrom || 'auto'
   const [detectedLanguage, setDetectedLanguage] = React.useState(null)
   const [forceTranslate, setForceTranslate] = React.useState(false)
-  const storeTranslations = React.useMemo(
-    () => (docKey ? store.docs?.[docKey]?.translations?.[translationLang] || {} : {}),
-    [store.docs, docKey, translationLang],
-  )
+  const storeTranslations = React.useMemo(() => {
+    if (!docKey) return {}
+    const doc = store.docs?.[docKey]
+    const translations = doc?.translations?.[translationLang] || {}
+    const overrides = doc?.translationOverrides?.[translationLang] || {}
+    const overrideMap = Object.fromEntries(
+      Object.entries(overrides)
+        .map(([hash, entry]) => [hash, typeof entry === 'string' ? entry : entry?.text])
+        .filter(([, text]) => typeof text === 'string' && text.trim()),
+    )
+    return { ...translations, ...overrideMap }
+  }, [store.docs, docKey, translationLang])
   const translationMap = React.useMemo(
     () => ({ ...storeTranslations, ...(translationCache[translationLang] || {}) }),
     [storeTranslations, translationCache, translationLang],
@@ -9238,6 +9694,7 @@ function ReaderView(props) {
   const translationPendingRef = React.useRef(0)
   const translationFailedRef = React.useRef(new Map())
   const translationStaleRef = React.useRef(new Set())
+  const translationOverrideRef = React.useRef(new Set())
   const translationPausedRef = React.useRef(false)
   const translationAttemptsRef = React.useRef(new Map())
   const translationRetryTimerRef = React.useRef(null)
@@ -9283,6 +9740,11 @@ function ReaderView(props) {
   React.useEffect(() => {
     translationContextRef.current = translationContext
   }, [translationContext])
+  React.useEffect(() => {
+    const overrides = docKey ? store.docs?.[docKey]?.translationOverrides?.[translationLang] || {} : {}
+    translationOverrideRef.current = new Set(Object.keys(overrides))
+  }, [store.docs, docKey, translationLang])
+
   React.useEffect(() => {
     translationSkipRef.current = sameLanguage
   }, [sameLanguage])
@@ -9379,6 +9841,7 @@ function ReaderView(props) {
   const mergeTranslations = (lang, result) => {
     const merged = { ...(translationCacheRef.current[lang] || {}) }
     for (const [id, text] of Object.entries(result.translations || {})) {
+      if (translationOverrideRef.current.has(id)) continue
       merged[id] = text
       translationFailedRef.current.delete(id)
       translationStaleRef.current.delete(id)
@@ -9720,7 +10183,7 @@ function ReaderView(props) {
   }
 
   const prefetchNextPdfPage = async (targetPage = pdfPageRef.current) => {
-    if (!doc || !doc.pdf || pdfPrefetchingRef.current) return
+    if (!doc || !doc.pdf || prefs.pdfPrefetch === false || pdfPrefetchingRef.current) return
     if (targetPage !== pdfPageRef.current) return
     const nextPage = targetPage + 1
     if (!Number.isFinite(doc.pdf.numPages) || nextPage > doc.pdf.numPages) return
@@ -10008,8 +10471,14 @@ function ReaderView(props) {
       }
       div.dataset.rdHash = block.hash
       div.lang = translationLang
-      div.classList.toggle('rd-trans-stale', translationStaleRef.current.has(block.hash))
-      if (translationStaleRef.current.has(block.hash)) div.title = t('label.staleTranslation')
+      div.ondblclick = (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        openTranslationEdit(block.hash, block.plainText || block.text, text, event.currentTarget.getBoundingClientRect())
+      }
+      const stale = prefs.staleBadge !== false && translationStaleRef.current.has(block.hash)
+      div.classList.toggle('rd-trans-stale', stale)
+      div.title = stale ? t('label.staleTranslation') : ''
       keep.add(div)
     }
     for (const node of Array.from(root.querySelectorAll('.rd-trans'))) {
@@ -10815,7 +11284,7 @@ function ReaderView(props) {
 
   const translatedOnlyHtml = React.useMemo(() => {
     if (!doc || doc.ext === '.pdf' || translationMode !== 'only') return ''
-    return buildTranslatedOnlyHtml(renderedHtml, (hash) => translationFor(translationMap, hash))
+    return buildTranslatedOnlyHtml(renderedHtml, (hash) => translationFor(translationMap, hash), translationLang)
   }, [doc, chapter, renderedHtml, translationMode, translationMap])
 
   const renderContent = () => {
@@ -11036,7 +11505,7 @@ function ReaderView(props) {
           renderLanguageControls('rd-lang-controls-drawer'),
           h(
             'div',
-            { className: 'rd-actions', style: { marginTop: '8px', marginBottom: '8px' } },
+            { className: 'rd-actions', style: { marginTop: '8px', marginBottom: '8px' }, 'aria-live': 'polite' },
             h('span', { className: 'rd-muted', style: { fontSize: '12px' } }, `${t('label.page')} ${page}`),
             h('span', { className: 'rd-spacer' }),
             translationPending > 0
@@ -11078,8 +11547,17 @@ function ReaderView(props) {
                   ),
                   h(
                     'div',
-                    { style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 } },
+                    { lang: translationLang, style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 } },
                     translated || t('label.untranslated'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      className: 'rd-btn ghost',
+                      style: { marginTop: '4px', fontSize: '11px' },
+                      onClick: () => openTranslationEdit(blockHash(block.text), block.text, translated || '', null),
+                    },
+                    t('label.override'),
                   ),
                 )
               }),
@@ -11443,6 +11921,14 @@ function ReaderView(props) {
     if (drawer === 'settings') {
       const row = (label, control) =>
         h('div', { className: 'rd-setting-row' }, h('span', null, label), control)
+      const stats = store.translationStats || {}
+      const statsAvg = stats.requests > 0 ? Math.round(stats.totalMs / stats.requests) : 0
+      const statsToken = Math.round((stats.chars || 0) / 4)
+      const glossaryQueryText = glossaryQuery.trim().toLowerCase()
+      const glossaryTerms = (store.glossary?.terms || []).filter((term) =>
+        !glossaryQueryText ||
+        `${term.term} ${term.translation} ${term.note || ''}`.toLowerCase().includes(glossaryQueryText),
+      )
       body = h(
         'div',
         null,
@@ -11516,23 +12002,38 @@ function ReaderView(props) {
           'div',
           { className: 'rd-setting-section', style: { padding: '8px 0', borderBottom: '1px dashed var(--dsw-alias-border-l1)' } },
           h('div', { className: 'rd-setting-title', style: { fontSize: '12.5px', marginBottom: '6px' } }, t('label.glossary')),
-          (store.glossary?.terms || []).length === 0
+          h('input', {
+            className: 'rd-input',
+            placeholder: t('label.glossarySearch'),
+            value: glossaryQuery,
+            onChange: (event) => setGlossaryQuery(event.target.value),
+            style: { width: '100%', marginBottom: '6px' },
+          }),
+          glossaryTerms.length === 0
             ? h('div', { className: 'rd-muted', style: { fontSize: '11.5px' } }, t('label.glossaryEmpty'))
-            : (store.glossary?.terms || []).map((term) =>
+            : glossaryTerms.map((term) =>
                 h(
                   'div',
                   { key: term.id, className: 'rd-setting-row' },
-                  h('span', null, `${term.term} → ${term.translation}`),
                   h(
-                    'button',
-                    { className: 'rd-btn ghost', onClick: () => removeGlossaryTerm(term.id) },
-                    '×',
+                    'span',
+                    null,
+                    `${term.term} → ${term.translation}`,
+                    term.scope === docKey ? ` · ${t('label.glossaryBook')}` : '',
+                    term.caseSensitive ? ' · Aa' : '',
+                    term.note ? ` · ${term.note}` : '',
+                  ),
+                  h(
+                    'div',
+                    { className: 'rd-actions', style: { margin: 0 } },
+                    h('button', { className: 'rd-btn ghost', 'aria-label': t('label.glossaryEdit'), onClick: () => editGlossaryTerm(term) }, t('action.edit')),
+                    h('button', { className: 'rd-btn ghost', 'aria-label': t('action.delete'), onClick: () => removeGlossaryTerm(term.id) }, '×'),
                   ),
                 ),
               ),
           h(
             'div',
-            { className: 'rd-actions', style: { margin: '6px 0 0' } },
+            { className: 'rd-actions', style: { margin: '6px 0 0', flexWrap: 'wrap' } },
             h('input', {
               className: 'rd-input',
               placeholder: t('label.glossaryTerm'),
@@ -11547,8 +12048,101 @@ function ReaderView(props) {
               onChange: (event) => setGlossaryDraft({ ...glossaryDraft, translation: event.target.value }),
               style: { flex: 1, minWidth: 80 },
             }),
-            h('button', { className: 'rd-btn', onClick: saveGlossaryTerm }, t('action.add')),
+            h(
+              'select',
+              {
+                className: 'rd-select',
+                value: glossaryDraft.scope,
+                onChange: (event) => setGlossaryDraft({ ...glossaryDraft, scope: event.target.value }),
+                'aria-label': t('label.glossaryScope'),
+              },
+              h('option', { value: 'global' }, t('label.glossaryGlobal')),
+              h('option', { value: 'book', disabled: !docKey }, t('label.glossaryBook')),
+            ),
+            h(
+              'label',
+              { className: 'rd-muted', style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' } },
+              h('input', {
+                type: 'checkbox',
+                checked: glossaryDraft.caseSensitive === true,
+                onChange: (event) => setGlossaryDraft({ ...glossaryDraft, caseSensitive: event.target.checked }),
+              }),
+              t('label.glossaryCase'),
+            ),
+            h('input', {
+              className: 'rd-input',
+              placeholder: t('label.glossaryNote'),
+              value: glossaryDraft.note,
+              onChange: (event) => setGlossaryDraft({ ...glossaryDraft, note: event.target.value }),
+              style: { flex: 1, minWidth: 80 },
+            }),
+            h('button', { className: 'rd-btn', onClick: saveGlossaryTerm }, glossaryEditId ? t('action.save') : t('action.add')),
+            glossaryEditId
+              ? h('button', { className: 'rd-btn ghost', onClick: resetGlossaryDraft }, t('action.cancel'))
+              : null,
           ),
+          h(
+            'div',
+            { className: 'rd-actions', style: { margin: '6px 0 0', flexWrap: 'wrap' } },
+            h('button', { className: 'rd-btn ghost', onClick: () => glossaryImportRef.current && glossaryImportRef.current.click() }, t('label.glossaryImport')),
+            h('button', { className: 'rd-btn ghost', onClick: () => exportGlossary('json') }, t('label.glossaryExportJson')),
+            h('button', { className: 'rd-btn ghost', onClick: () => exportGlossary('csv') }, t('label.glossaryExportCsv')),
+            h('input', {
+              ref: glossaryImportRef,
+              type: 'file',
+              accept: '.json,.csv,text/csv,application/json',
+              style: { display: 'none' },
+              onChange: importGlossary,
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'rd-setting-section', style: { padding: '8px 0', borderBottom: '1px dashed var(--dsw-alias-border-l1)' } },
+          h('div', { className: 'rd-setting-title', style: { fontSize: '12.5px', marginBottom: '6px' } }, t('label.translationStats')),
+          h('div', { className: 'rd-muted', style: { fontSize: '11.5px', lineHeight: 1.8 } },
+            `${t('label.statsRequests')} ${stats.requests || 0} · ${t('label.statsBlocks')} ${stats.blocks || 0} · ${t('label.statsChars')} ${stats.chars || 0}`,
+            h('br'),
+            `${t('label.statsCacheHits')} ${stats.cacheHits || 0} · ${t('label.statsGenerated')} ${stats.generated || 0} · ${t('label.statsFailed')} ${stats.failed || 0}`,
+            h('br'),
+            `${t('label.statsAvg')} ${statsAvg}ms · ${t('label.statsToken')} ${statsToken}`,
+          ),
+          h(
+            'div',
+            { className: 'rd-actions', style: { margin: '6px 0 0', flexWrap: 'wrap' } },
+            h('button', { className: 'rd-btn ghost', onClick: resetTranslationStats }, t('label.statsReset')),
+            h('button', { className: 'rd-btn ghost', onClick: exportFeedback }, t('label.exportFeedback')),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'rd-setting-section', style: { padding: '8px 0', borderBottom: '1px dashed var(--dsw-alias-border-l1)' } },
+          h('div', { className: 'rd-setting-title', style: { fontSize: '12.5px', marginBottom: '6px' } }, t('label.translationCache')),
+          h(
+            'div',
+            { className: 'rd-actions', style: { margin: 0, flexWrap: 'wrap' } },
+            h('button', { className: 'rd-btn ghost', disabled: !docKey, onClick: () => clearTranslationCache('lang') }, t('label.clearCacheLang')),
+            h('button', { className: 'rd-btn ghost', disabled: !docKey, onClick: () => clearTranslationCache('book') }, t('label.clearCacheBook')),
+            h('button', { className: 'rd-btn ghost', onClick: () => clearTranslationCache('all') }, t('label.clearCacheAll')),
+          ),
+        ),
+        row(
+          t('label.autoPrefetch'),
+          h('input', {
+            type: 'checkbox',
+            checked: prefs.pdfPrefetch !== false,
+            onChange: (event) => changePrefs({ pdfPrefetch: event.target.checked }),
+            'aria-label': t('label.autoPrefetch'),
+          }),
+        ),
+        row(
+          t('label.staleBadge'),
+          h('input', {
+            type: 'checkbox',
+            checked: prefs.staleBadge !== false,
+            onChange: (event) => changePrefs({ staleBadge: event.target.checked }),
+            'aria-label': t('label.staleBadge'),
+          }),
         ),
         row(
           t('label.explainModel'),
@@ -12028,6 +12622,25 @@ function ReaderView(props) {
                 upgradingId === concept.id ? t('label.upgrading') : t('action.deepen'),
               )
             : null,
+          h(
+            'button',
+            {
+              className: 'rd-btn',
+              onClick: () => {
+                setGlossaryEditId('')
+                setGlossaryDraft({
+                  term: concept.term,
+                  translation: '',
+                  scope: 'global',
+                  caseSensitive: false,
+                  note: concept.definition || '',
+                })
+                setDrawer('settings')
+                flash(t('label.glossaryPrefilled'))
+              },
+            },
+            t('label.addToGlossary'),
+          ),
           h(
             'button',
             {
@@ -12521,6 +13134,7 @@ function ReaderView(props) {
     renderNote(),
     renderSearch(),
     renderSelectionTranslation(),
+    renderTranslationEdit(),
     showHelp
       ? h(
           'div',
