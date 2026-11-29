@@ -185,7 +185,7 @@ export const READER_CSS = `
 .rd-text-layer span::selection{background:rgba(47,111,237,.42);color:transparent}
 .rd-prose ::selection{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}
 .rd-pdf-hl{position:absolute;background:color-mix(in srgb,var(--hl,#f2c94c) 30%,transparent);pointer-events:none;border-radius:2px}
-.rd-pdf-block-hl{position:absolute;border:2px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);pointer-events:none;border-radius:4px;z-index:3}
+.rd-pdf-block-hl{position:absolute;border:3px solid #d97706;background:rgba(250,204,21,.38);box-shadow:0 0 0 2px rgba(255,255,255,.9),0 0 14px rgba(217,119,6,.55);pointer-events:none;border-radius:3px;z-index:4}
 .rd-note-mask{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center}
 .rd-note-box{width:min(420px,90vw);background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px;box-shadow:0 16px 48px rgba(0,0,0,.28)}
 .rd-note-box textarea{width:100%;min-height:110px;overscroll-behavior:contain;resize:vertical;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);padding:9px 10px;font-size:13px;line-height:1.6;font-family:inherit}
