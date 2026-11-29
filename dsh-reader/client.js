@@ -479,6 +479,14 @@ function isImeComposing(event) {
 }
 
 
+/** Center a PDF block highlight in the reading scroller. */
+function scrollIntoViewCentered(node, reduceMotion = false) {
+  if (!node || typeof node.scrollIntoView !== 'function') return false
+  node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+  return true
+}
+
+
 const REDUCE_QUERY = '(prefers-reduced-motion: reduce)'
 const RING_CLASS = 'rd-jump-ring'
 const RING_STATIC_CLASS = 'rd-jump-ring-static'
@@ -8180,8 +8188,13 @@ function ReaderView(props) {
     ring.style.width = `${block.bbox.w * 100}%`
     ring.style.height = `${block.bbox.h * 100}%`
     target.appendChild(ring)
-    setTimeout(() => ring.remove(), 1400)
-    if (target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // Scroll the ring, not the whole page: the page is already visible, while
+    // the highlighted paragraph can sit far below/above the viewport.
+    const reduceMotion = prefs.motion === 'off' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    requestAnimationFrame(() => {
+      scrollIntoViewCentered(ring, reduceMotion)
+    })
+    setTimeout(() => ring.remove(), 1800)
   }
 
   const scrollReading = (direction) => {

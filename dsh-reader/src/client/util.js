@@ -78,3 +78,11 @@ export function isImeComposing(event) {
   const code = event.keyCode || (native && native.keyCode)
   return Boolean(composing || code === 229)
 }
+
+
+/** Center a PDF block highlight in the reading scroller. */
+export function scrollIntoViewCentered(node, reduceMotion = false) {
+  if (!node || typeof node.scrollIntoView !== 'function') return false
+  node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+  return true
+}
