@@ -1007,6 +1007,20 @@ export function ReaderView(props) {
     pulseSoon(`.rd-pdf-page[data-page="${pageNumber}"]`)
   }
 
+  const focusPdfBlock = (block) => {
+    const target = pageRef.current
+    if (!target || !block?.bbox) return
+    const ring = document.createElement('div')
+    ring.className = 'rd-pdf-block-hl'
+    ring.style.left = `${block.bbox.x * 100}%`
+    ring.style.top = `${block.bbox.y * 100}%`
+    ring.style.width = `${block.bbox.w * 100}%`
+    ring.style.height = `${block.bbox.h * 100}%`
+    target.appendChild(ring)
+    setTimeout(() => ring.remove(), 1400)
+    if (target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+
   const scrollReading = (direction) => {
     const main = readingScroller()
     if (!main || !doc) return
@@ -4107,7 +4121,14 @@ export function ReaderView(props) {
                 const translated = translationFor(translationMap, blockHash(block.text))
                 return h(
                   'div',
-                  { key: block.id, className: 'rd-drawer-item' },
+                  {
+                    key: block.id,
+                    className: 'rd-drawer-item',
+                    'data-activate': '1',
+                    tabIndex: 0,
+                    role: 'button',
+                    onClick: () => focusPdfBlock(block),
+                  },
                   h(
                     'div',
                     { className: 'rd-muted', style: { fontSize: '11.5px', lineHeight: 1.55 } },

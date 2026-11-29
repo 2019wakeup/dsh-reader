@@ -2065,6 +2065,7 @@ const READER_CSS = `
 .rd-text-layer span::selection{background:rgba(47,111,237,.42);color:transparent}
 .rd-prose ::selection{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}
 .rd-pdf-hl{position:absolute;background:color-mix(in srgb,var(--hl,#f2c94c) 30%,transparent);pointer-events:none;border-radius:2px}
+.rd-pdf-block-hl{position:absolute;border:2px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);pointer-events:none;border-radius:4px;z-index:3}
 .rd-note-mask{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center}
 .rd-note-box{width:min(420px,90vw);background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px;box-shadow:0 16px 48px rgba(0,0,0,.28)}
 .rd-note-box textarea{width:100%;min-height:110px;overscroll-behavior:contain;resize:vertical;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);padding:9px 10px;font-size:13px;line-height:1.6;font-family:inherit}
@@ -3369,53 +3370,206 @@ function pdfPageFromRange(range) {
   return Number.isFinite(page) && page > 0 ? page : undefined
 }
 
-/**
- * Group one PDF page's text items into paragraph-ish blocks for translation.
- * Lines are merged while the vertical gap stays within one line height.
- * @returns {Promise<Array<{id: string, text: string}>>}
- */
-async function pdfPageBlocks(pdf, pageNumber) {
+const lineCache = new WeakMap()
+
+function pageNumberLimit(pdf) {
+  return Number(pdf?.numPages || pdf?.doc?.numPages || 1)
+}
+
+function normalizeRepeatedText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/\d+/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100)
+}
+
+async function linesForPage(pdf, pageNumber) {
+  let cache = lineCache.get(pdf)
+  if (!cache) {
+    cache = new Map()
+    lineCache.set(pdf, cache)
+  }
+  if (cache.has(pageNumber)) return cache.get(pageNumber)
   const page = await pdf.doc.getPage(pageNumber)
   const content = await page.getTextContent()
-  const lines = []
+  const viewport = typeof page.getViewport === 'function' ? page.getViewport({ scale: 1 }) : null
+  const width = Number(viewport?.width) || 612
+  const height = Number(viewport?.height) || 792
+  const items = []
   for (const item of content.items || []) {
     const str = String(item.str || '')
-    if (!str.trim()) continue
-    const height = Math.hypot(item.transform[2], item.transform[3]) || 10
-    const x = item.transform[4]
-    const y = item.transform[5]
-    let line = lines.find((candidate) => Math.abs(candidate.y - y) <= Math.max(2, height * 0.35))
+    if (!str.trim() || !Array.isArray(item.transform)) continue
+    const size = Math.hypot(item.transform[2], item.transform[3]) || 10
+    const x = Number(item.transform[4]) || 0
+    const y = Number(item.transform[5]) || 0
+    const w = Math.abs(Number(item.width) || str.length * size * 0.55)
+    items.push({ x, y, size, w, str })
+  }
+  // Detect a two-column page from the start-x clusters before grouping lines.
+  // A normal single line has many small word gaps; a column break is a wide
+  // gap with at least three items on each side.
+  const starts = [...new Set(items.map((item) => item.x))].sort((left, right) => left - right)
+  let splitX = null
+  for (let index = 0; index < starts.length - 1; index += 1) {
+    const gap = starts[index + 1] - starts[index]
+    if (gap <= width * 0.25) continue
+    const leftLines = new Set(items.filter((item) => item.x < starts[index + 1]).map((item) => Math.round(item.y))).size
+    const rightLines = new Set(items.filter((item) => item.x >= starts[index + 1]).map((item) => Math.round(item.y))).size
+    if (leftLines >= 3 && rightLines >= 3) {
+      splitX = (starts[index] + starts[index + 1]) / 2
+      break
+    }
+  }
+  const lines = []
+  for (const item of items) {
+    const side = splitX === null ? 0 : item.x < splitX ? -1 : 1
+    let line = lines.find(
+      (candidate) =>
+        candidate.side === side && Math.abs(candidate.y - item.y) <= Math.max(2, item.size * 0.35),
+    )
     if (!line) {
-      line = { y, height, items: [] }
+      line = { y: item.y, height: item.size, top: item.y + item.size, bottom: item.y, side, items: [] }
       lines.push(line)
     }
-    line.items.push({ x, str })
-    line.height = Math.max(line.height, height)
+    line.items.push(item)
+    line.height = Math.max(line.height, item.size)
+    line.top = Math.max(line.top, item.y + item.size)
+    line.bottom = Math.min(line.bottom, item.y)
   }
   lines.sort((left, right) => right.y - left.y)
+  for (const line of lines) {
+    const lineItems = line.items.sort((left, right) => left.x - right.x)
+    line.text = lineItems.map((item) => item.str).join(' ').replace(/\s+/g, ' ').trim()
+    line.x = lineItems[0]?.x || 0
+    line.x1 = Math.max(...lineItems.map((item) => item.x + item.w))
+    line.width = Math.max(0, line.x1 - line.x)
+  }
+  const value = { lines: lines.filter((line) => line.text), width, height }
+  cache.set(pageNumber, value)
+  return value
+}
+
+async function repeatedHeaderFooter(pdf, pageNumber, height) {
+  const first = Math.max(1, pageNumber - 2)
+  const last = Math.min(pageNumberLimit(pdf), pageNumber + 2)
+  if (last - first + 1 < 3) return new Set()
+  const counts = new Map()
+  for (let number = first; number <= last; number += 1) {
+    let lines = []
+    try {
+      ;({ lines } = await linesForPage(pdf, number))
+    } catch {
+      // A damaged/encrypted neighboring page must not block the current page.
+      continue
+    }
+    for (const line of lines) {
+      const top = line.y > height * 0.85
+      const bottom = line.top < height * 0.15
+      if (!top && !bottom) continue
+      const key = normalizeRepeatedText(line.text)
+      if (key) counts.set(key, (counts.get(key) || 0) + 1)
+    }
+  }
+  return new Set([...counts.entries()].filter(([, count]) => count >= 3).map(([key]) => key))
+}
+
+function isHeaderFooter(line, height, repeated) {
+  const top = line.y > height * 0.85
+  const bottom = line.top < height * 0.15
+  if (!top && !bottom) return false
+  if (/^\d+$/.test(line.text.trim())) return true
+  return repeated.has(normalizeRepeatedText(line.text))
+}
+
+function columnGroups(lines, width) {
+  const bucket = Math.max(8, width * 0.04)
+  const clusters = new Map()
+  for (const line of lines) {
+    if (line.width > width * 0.85) continue
+    const key = Math.round(line.x / bucket)
+    const entry = clusters.get(key) || { x: key * bucket, count: 0, chars: 0 }
+    entry.count += 1
+    entry.chars += line.text.length
+    clusters.set(key, entry)
+  }
+  const ordered = [...clusters.values()].sort((left, right) => left.x - right.x)
+  const substantial = (entry) => entry.count >= 3 && entry.chars >= 30
+  const leftCluster = ordered.find((entry) => substantial(entry) && entry.x < width * 0.4)
+  const rightCluster = ordered.find((entry) => substantial(entry) && entry.x > width * 0.4)
+  if (!leftCluster || !rightCluster || rightCluster.x - leftCluster.x < width * 0.25) return [lines]
+  const split = (leftCluster.x + rightCluster.x) / 2
+  const full = []
+  const left = []
+  const right = []
+  for (const line of lines) {
+    if (line.width > width * 0.85) full.push(line)
+    else if (line.x >= split) right.push(line)
+    else left.push(line)
+  }
+  if (left.length < 3 || right.length < 3) return [lines]
+  return [full, left, right]
+}
+
+function mergeLines(lines) {
+  const sorted = [...lines].sort((left, right) => right.y - left.y)
   const paragraphs = []
   let current = null
-  for (const line of lines) {
-    const text = line.items
-      .sort((left, right) => left.x - right.x)
-      .map((item) => item.str)
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (!text) continue
-    if (!current || current.lastY - line.y > line.height * 1.8) {
-      if (current) paragraphs.push(current)
-      current = { lines: [text], lastY: line.y, height: line.height }
-    } else {
-      current.lines.push(text)
-      current.lastY = line.y
+  for (const line of sorted) {
+    if (!current) {
+      current = { text: line.text, lastY: line.y, top: line.top, bottom: line.y, x: line.x, x1: line.x1 }
+      continue
     }
+    if (current.lastY - line.y > line.height * 1.8) {
+      paragraphs.push(current)
+      current = { text: line.text, lastY: line.y, top: line.top, bottom: line.y, x: line.x, x1: line.x1 }
+      continue
+    }
+    if (current.text.endsWith('-') && /^[a-z\u00e0-\u00ff]/i.test(line.text)) {
+      current.text = current.text.slice(0, -1) + line.text
+    } else {
+      current.text = `${current.text} ${line.text}`
+    }
+    current.lastY = line.y
+    current.top = Math.max(current.top, line.top)
+    current.bottom = Math.min(current.bottom, line.y)
+    current.x = Math.min(current.x, line.x)
+    current.x1 = Math.max(current.x1, line.x1)
   }
   if (current) paragraphs.push(current)
   return paragraphs
-    .map((paragraph) => ({ text: paragraph.lines.join(' ').replace(/\s+/g, ' ').trim() }))
-    .filter((block) => block.text.length >= 8)
-    .map((block, index) => ({ id: `pg${pageNumber}-${index}`, text: block.text }))
+}
+
+/**
+ * Group one PDF page's text items into paragraph-ish blocks for translation.
+ *
+ * Dense PDF pages include columns, repeated running headers/footers and
+ * hyphenated line ends. Merge per column, filter only lines repeated on three
+ * nearby pages, and carry a normalized bbox so the drawer can locate a block.
+ * @returns {Promise<Array<{id: string, text: string, bbox?: {x:number,y:number,w:number,h:number}}>>}
+ */
+async function pdfPageBlocks(pdf, pageNumber) {
+  const { lines, width, height } = await linesForPage(pdf, pageNumber)
+  const repeated = await repeatedHeaderFooter(pdf, pageNumber, height)
+  const kept = lines.filter((line) => !isHeaderFooter(line, height, repeated))
+  const blocks = []
+  for (const group of columnGroups(kept, width)) {
+    for (const paragraph of mergeLines(group)) {
+      const text = paragraph.text.replace(/\s+/g, ' ').trim()
+      if (text.length < 8) continue
+      blocks.push({
+        text,
+        bbox: {
+          x: Math.max(0, paragraph.x / width),
+          y: Math.max(0, (height - paragraph.top) / height),
+          w: Math.min(1, Math.max(0, (paragraph.x1 - paragraph.x) / width)),
+          h: Math.min(1, Math.max(0, (paragraph.top - paragraph.bottom) / height)),
+        },
+      })
+    }
+  }
+  return blocks.map((block, index) => ({ id: `pg${pageNumber}-${index}`, ...block }))
 }
 
 
@@ -7792,6 +7946,20 @@ function ReaderView(props) {
     pulseSoon(`.rd-pdf-page[data-page="${pageNumber}"]`)
   }
 
+  const focusPdfBlock = (block) => {
+    const target = pageRef.current
+    if (!target || !block?.bbox) return
+    const ring = document.createElement('div')
+    ring.className = 'rd-pdf-block-hl'
+    ring.style.left = `${block.bbox.x * 100}%`
+    ring.style.top = `${block.bbox.y * 100}%`
+    ring.style.width = `${block.bbox.w * 100}%`
+    ring.style.height = `${block.bbox.h * 100}%`
+    target.appendChild(ring)
+    setTimeout(() => ring.remove(), 1400)
+    if (target.scrollIntoView) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+
   const scrollReading = (direction) => {
     const main = readingScroller()
     if (!main || !doc) return
@@ -10892,7 +11060,14 @@ function ReaderView(props) {
                 const translated = translationFor(translationMap, blockHash(block.text))
                 return h(
                   'div',
-                  { key: block.id, className: 'rd-drawer-item' },
+                  {
+                    key: block.id,
+                    className: 'rd-drawer-item',
+                    'data-activate': '1',
+                    tabIndex: 0,
+                    role: 'button',
+                    onClick: () => focusPdfBlock(block),
+                  },
                   h(
                     'div',
                     { className: 'rd-muted', style: { fontSize: '11.5px', lineHeight: 1.55 } },
