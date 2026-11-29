@@ -1700,6 +1700,30 @@ async function main() {
         .then(() => true)
         .catch(() => false)
       record('pdf source block locates on the page', located, '')
+      const highlight = await page.evaluate(() => {
+        const node = document.querySelector('.rd-pdf-block-hl')
+        if (!node) return null
+        const style = getComputedStyle(node)
+        return {
+          background: style.backgroundColor,
+          border: style.borderTopColor,
+          shadow: style.boxShadow,
+        }
+      })
+      const alpha = highlight
+        ? Number(
+            (highlight.background.match(/\/\s*([\d.]+)\s*\)/) ||
+              highlight.background.match(/rgba?\([^)]*,\s*([\d.]+)\)/) ||
+              [])[1] || 1,
+          )
+        : 0
+      record(
+        'pdf source highlight is visible on white paper',
+        Boolean(highlight) &&
+          alpha >= 0.25 &&
+          !/rgb\(255, 255, 255\)|rgba\(0, 0, 0, 0\)/.test(highlight.border),
+        JSON.stringify(highlight),
+      )
       await clickAny('.rd-drawer-head button', ['×'])
     } else {
       record('pdf source block locates on the page', false, 'translation drawer did not open')
