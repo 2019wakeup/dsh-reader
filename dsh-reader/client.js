@@ -2333,6 +2333,22 @@ const READER_CSS = `
 @media (prefers-reduced-motion: reduce){.rd-root *{animation:none!important;transition:none!important}.rd-root .rd-main{scroll-behavior:auto}}
 .rd-root.rd-motion-off *{animation:none!important;transition:none!important}
 .rd-root.rd-map-fullscreen-open .rd-drawer-pane{transform:none!important}
+
+.rd-rich{overflow-wrap:anywhere}
+.rd-rich>:first-child{margin-top:0}
+.rd-rich>:last-child{margin-bottom:0}
+.rd-rich p{margin:0 0 .55em}
+.rd-rich ul,.rd-rich ol{margin:.35em 0 .55em;padding-left:1.3em}
+.rd-rich table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:.45em 0;font-size:.92em}
+.rd-rich th,.rd-rich td{border:1px solid var(--dsw-alias-border-l1);padding:4px 7px;text-align:left}
+.rd-rich th{background:var(--dsw-alias-bg-layer-2)}
+.rd-rich pre{max-width:100%;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.rd-rich code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
+.rd-rich img{max-width:100%;height:auto;border-radius:6px}
+.rd-rich .katex-display{overflow-x:auto;overflow-y:hidden}
+.rd-rich .katex .katex-mathml,.rd-rich .katex-mathml{display:none!important}
+.rd-rich blockquote{margin:.45em 0;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
+
 `
 
 
@@ -2941,6 +2957,52 @@ function renderMathInHtml(html, katex = katexInstance) {
     parent.replaceChild(fragment, node)
   }
   return container.innerHTML
+}
+
+
+
+
+
+
+/** Markdown + KaTeX -> sanitized HTML for cards, side panels and translations. */
+function richTextHtml(text) {
+  const source = String(text || '')
+  if (!source.trim()) return ''
+  try {
+    const clean = sanitizeHtml(markdownRender(source), () => null)
+    return loadedKatex() ? renderMathInHtml(clean) : clean
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Shared rich-text container. Markdown is rendered immediately; if the text
+ * contains TeX and KaTeX is not loaded yet, load it and re-render once.
+ */
+function RichText({ text, className = '', as = 'div', ...rest }) {
+  const source = String(text || '')
+  const [html, setHtml] = React.useState(() => richTextHtml(source))
+  React.useEffect(() => {
+    let alive = true
+    setHtml(richTextHtml(source))
+    if (source && hasMath(source) && !loadedKatex()) {
+      ensureKatex()
+        .then(() => {
+          if (alive) setHtml(richTextHtml(source))
+        })
+        .catch(() => {})
+    }
+    return () => {
+      alive = false
+    }
+  }, [source])
+  if (!source.trim()) return null
+  return React.createElement(as, {
+    ...rest,
+    className: `rd-rich ${className}`.trim(),
+    dangerouslySetInnerHTML: { __html: html },
+  })
 }
 
 
@@ -7169,6 +7231,7 @@ function createPositionReporter(options = {}) {
 
 
 
+
 const VIEW_STATE_PREFIX = 'dsh-reader:view:'
 
 function viewStateKey(sessionId) {
@@ -9590,7 +9653,7 @@ function ReaderView(props) {
           ? t('label.translating')
           : selectionTranslation.skipped
             ? t('label.alreadyTarget')
-            : selectionTranslation.translation || t('label.noTranslation'),
+            : h(RichText, { text: selectionTranslation.translation || t('label.noTranslation') }),
       ),
       h(
         'div',
@@ -11553,16 +11616,17 @@ function ReaderView(props) {
                     role: 'button',
                     onClick: () => focusPdfBlock(block),
                   },
-                  h(
-                    'div',
-                    { className: 'rd-muted', style: { fontSize: '11.5px', lineHeight: 1.55 } },
-                    block.text.slice(0, 260),
-                  ),
-                  h(
-                    'div',
-                    { lang: translationLang, style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 } },
-                    translated || t('label.untranslated'),
-                  ),
+                  h(RichText, {
+                    className: 'rd-muted rd-drawer-src',
+                    style: { fontSize: '11.5px', lineHeight: 1.55 },
+                    text: block.text.slice(0, 260),
+                  }),
+                  h(RichText, {
+                    className: 'rd-drawer-translation',
+                    lang: translationLang,
+                    style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 },
+                    text: translated || t('label.untranslated'),
+                  }),
                   h(
                     'button',
                     {
@@ -12508,11 +12572,11 @@ function ReaderView(props) {
           ? h('div', { className: 'rd-muted', style: { fontSize: '11px', marginBottom: '7px' } }, chain.map((item) => item.term).join(' › '))
           : null,
         card.hint ? h('div', { className: 'rd-muted', style: { fontSize: '11px', marginBottom: '7px' } }, card.hint) : null,
-        h('div', { className: 'rd-def' }, concept.definition || ''),
+        h(RichText, { className: 'rd-def', text: concept.definition || '' }),
         concept.intuition
-          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.intuition') + '  '), concept.intuition)
+          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.intuition') + '  '), h(RichText, { text: concept.intuition }))
           : null,
-        concept.context ? h('div', { className: 'rd-sec' }, h('b', null, t('label.context') + '  '), concept.context) : null,
+        concept.context ? h('div', { className: 'rd-sec' }, h('b', null, t('label.context') + '  '), h(RichText, { text: concept.context })) : null,
         (concept.contexts || []).length
           ? h(
               'div',
@@ -12522,16 +12586,17 @@ function ReaderView(props) {
                 h(
                   'div',
                   { key: index, style: { marginTop: '3px' } },
-                  (store.docs?.[entry.docKey]?.path ? basename(store.docs[entry.docKey].path) + '：' : '') + entry.note,
+                  h('div', null, (store.docs?.[entry.docKey]?.path ? basename(store.docs[entry.docKey].path) + '：' : '')),
+                  h(RichText, { text: entry.note }),
                 ),
               ),
             )
           : null,
         concept.examples && concept.examples.length
-          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.examplesTitle') + '  '), concept.examples.join('；'))
+          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.examplesTitle') + '  '), h(RichText, { text: concept.examples.join('\n\n') }))
           : null,
         concept.related && concept.related.length
-          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.related') + '  '), concept.related.join(' · '))
+          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.related') + '  '), h(RichText, { text: concept.related.join(' · ') }))
           : null,
         concept.evidence && (concept.evidence.sentence || concept.evidence.quote)
           ? h(
@@ -12551,7 +12616,7 @@ function ReaderView(props) {
                   'div',
                   { key: index, className: 'rd-qa' },
                   h('div', null, t('label.questionShort') + '：' + item.q),
-                  h('div', { className: 'rd-muted' }, t('label.answerShort') + '：' + item.a),
+                  h('div', { className: 'rd-muted' }, t('label.answerShort') + '：'), h(RichText, { text: item.a }),
                   item.web && item.web.used && item.web.sources && item.web.sources.length
                     ? h(
                         'div',

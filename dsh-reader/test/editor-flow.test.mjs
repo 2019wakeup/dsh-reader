@@ -439,9 +439,18 @@ test('deleting a highlighted annotation keeps the reader mounted', async (t) => 
   assert.ok(card, 'hovering again reopens the card')
 
   const def = container.querySelector('.rd-def')
+  const textWalker = document.createTreeWalker(def, 4)
+  let textNode = null
+  while (textWalker.nextNode()) {
+    if ((textWalker.currentNode.nodeValue || '').trim()) {
+      textNode = textWalker.currentNode
+      break
+    }
+  }
+  assert.ok(textNode, 'definition has selectable text')
   const range = document.createRange()
-  range.setStart(def.firstChild, 0)
-  range.setEnd(def.firstChild, Math.min(3, def.firstChild.length))
+  range.setStart(textNode, 0)
+  range.setEnd(textNode, Math.min(3, textNode.length))
   const selection = win.getSelection()
   selection.removeAllRanges()
   selection.addRange(range)

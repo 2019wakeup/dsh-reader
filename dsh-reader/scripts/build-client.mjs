@@ -17,6 +17,7 @@ const files = [
   'src/client/sanitize.js',
   'src/client/markdown.js',
   'src/client/math.js',
+  'src/client/richtext.js',
   'src/client/epub.js',
   'src/client/docx.js',
   'src/client/pdf.js',

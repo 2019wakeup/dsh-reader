@@ -344,4 +344,20 @@ export const READER_CSS = `
 @media (prefers-reduced-motion: reduce){.rd-root *{animation:none!important;transition:none!important}.rd-root .rd-main{scroll-behavior:auto}}
 .rd-root.rd-motion-off *{animation:none!important;transition:none!important}
 .rd-root.rd-map-fullscreen-open .rd-drawer-pane{transform:none!important}
+
+.rd-rich{overflow-wrap:anywhere}
+.rd-rich>:first-child{margin-top:0}
+.rd-rich>:last-child{margin-bottom:0}
+.rd-rich p{margin:0 0 .55em}
+.rd-rich ul,.rd-rich ol{margin:.35em 0 .55em;padding-left:1.3em}
+.rd-rich table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:.45em 0;font-size:.92em}
+.rd-rich th,.rd-rich td{border:1px solid var(--dsw-alias-border-l1);padding:4px 7px;text-align:left}
+.rd-rich th{background:var(--dsw-alias-bg-layer-2)}
+.rd-rich pre{max-width:100%;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.rd-rich code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
+.rd-rich img{max-width:100%;height:auto;border-radius:6px}
+.rd-rich .katex-display{overflow-x:auto;overflow-y:hidden}
+.rd-rich .katex .katex-mathml,.rd-rich .katex-mathml{display:none!important}
+.rd-rich blockquote{margin:.45em 0;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
+
 `
