@@ -154,3 +154,18 @@ test('round-trips translation metadata and user overrides', async () => {
   assert.deepEqual(again.docs.fp1.translationMeta, store.docs.fp1.translationMeta)
   assert.deepEqual(again.docs.fp1.translationOverrides, store.docs.fp1.translationOverrides)
 })
+
+test('round-trips translation stats, feedback and new prefs', async () => {
+  const cwd = await tmpWorkspace()
+  const store = await readStore(cwd)
+  store.prefs.pdfPrefetch = false
+  store.prefs.staleBadge = false
+  store.translationStats = { requests: 3, blocks: 4, chars: 120, cacheHits: 2, generated: 2, failed: 1, totalMs: 900, updatedAt: 5 }
+  store.translationFeedback = [{ id: 'f1', docKey: 'd', lang: 'zh', contentHash: 'h', category: 'term', note: 'n', at: 7 }]
+  await writeStore(cwd, store)
+  const again = await readStore(cwd)
+  assert.equal(again.prefs.pdfPrefetch, false)
+  assert.equal(again.prefs.staleBadge, false)
+  assert.deepEqual(again.translationStats, store.translationStats)
+  assert.deepEqual(again.translationFeedback, store.translationFeedback)
+})

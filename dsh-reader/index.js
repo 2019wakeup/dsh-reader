@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { isInside, resolveInWorkspace, toPosix } from './lib/paths.js'
 import { createDeadline } from './lib/deadline.js'
-import { readStore, writeStore, mutateStore, upsertDoc, listBackups, restoreLatestBackup } from './lib/store.js'
+import { readStore, writeStore, mutateStore, upsertDoc, listBackups, restoreLatestBackup, emptyTranslationStats } from './lib/store.js'
 import { recordSent } from './lib/sent.js'
 import { blockHash } from './lib/block-hash.js'
 import { translateCacheKey, translationMeta, evictTranslationCache, TRANSLATE_PROMPT_VERSION } from './lib/translation-cache.js'
@@ -735,20 +735,58 @@ function applyMutation(store, body) {
     store.glossary = current
     return store
   }
+  if (op === 'glossary/import') {
+    if (!Array.isArray(body.terms)) throw httpError(400, 'invalid glossary terms')
+    const current = normalizeGlossary(store.glossary)
+    const byKey = new Map(current.terms.map((term) => [`${term.scope}\u0000${term.term.toLowerCase()}`, term]))
+    for (const raw of body.terms.slice(0, 500)) {
+      const term = normalizeGlossaryTerm(raw)
+      if (!term) continue
+      term.updatedAt = Date.now()
+      byKey.set(`${term.scope}\u0000${term.term.toLowerCase()}`, term)
+    }
+    store.glossary = normalizeGlossary({ terms: [...byKey.values()] })
+    return store
+  }
   if (op === 'translation/clear') {
     const { docKey, lang, clearOverrides } = body
-    if (typeof docKey !== 'string' || !docKey) throw httpError(400, 'invalid docKey')
-    const doc = store.docs?.[docKey]
-    if (!doc) return store
-    if (typeof lang === 'string' && lang) {
-      if (doc.translations) delete doc.translations[lang]
-      if (doc.translationMeta) delete doc.translationMeta[lang]
-      if (clearOverrides === true && doc.translationOverrides) delete doc.translationOverrides[lang]
-    } else {
-      doc.translations = {}
-      doc.translationMeta = {}
-      if (clearOverrides === true) doc.translationOverrides = {}
+    const docs = docKey
+      ? [store.docs?.[docKey]].filter(Boolean)
+      : Object.values(store.docs || {}).filter((doc) => isRecordObject(doc))
+    for (const doc of docs) {
+      if (typeof lang === 'string' && lang) {
+        if (doc.translations) delete doc.translations[lang]
+        if (doc.translationMeta) delete doc.translationMeta[lang]
+        if (clearOverrides === true && doc.translationOverrides) delete doc.translationOverrides[lang]
+      } else {
+        doc.translations = {}
+        doc.translationMeta = {}
+        if (clearOverrides === true) doc.translationOverrides = {}
+      }
     }
+    return store
+  }
+  if (op === 'translation/stats/reset') {
+    store.translationStats = emptyTranslationStats()
+    return store
+  }
+  if (op === 'translation/feedback') {
+    const { docKey, lang, contentHash, category, note } = body
+    if (typeof contentHash !== 'string' || !contentHash) throw httpError(400, 'invalid contentHash')
+    if (!['term', 'omission', 'addition', 'format', 'tone', 'other'].includes(category)) {
+      throw httpError(400, 'invalid feedback category')
+    }
+    const feedback = Array.isArray(store.translationFeedback) ? store.translationFeedback : []
+    feedback.push({
+      id: randomUUID(),
+      docKey: typeof docKey === 'string' ? docKey : '',
+      lang: typeof lang === 'string' ? lang : 'zh',
+      contentHash: contentHash.slice(0, 300),
+      category,
+      note: typeof note === 'string' ? note.slice(0, 500) : '',
+      at: Date.now(),
+    })
+    store.translationFeedback = feedback.slice(-100)
     return store
   }
   if (op === 'translation/override') {
@@ -1207,6 +1245,7 @@ async function importRoute(ctx, req, res) {
 }
 
 async function translateRoute(ctx, req, res) {
+  const startedAt = Date.now()
   try {
     const url = new URL(req.url, 'http://local')
     const cwd = await workspaceFor(ctx, url.searchParams.get('sessionId'))
@@ -1354,21 +1393,35 @@ async function translateRoute(ctx, req, res) {
     }
 
     let stored = null
-    if (docKey && Object.keys(persisted).length > 0) {
+    if (docKey) {
       stored = await mutateStore(cwd, (current) => {
         const doc = docOf(current, docKey)
-        if (!isRecordObject(doc.translations)) doc.translations = {}
-        if (!isRecordObject(doc.translations[target])) doc.translations[target] = {}
-        if (!isRecordObject(doc.translationMeta)) doc.translationMeta = {}
-        if (!isRecordObject(doc.translationMeta[target])) doc.translationMeta[target] = {}
-        Object.assign(doc.translations[target], persisted)
-        Object.assign(doc.translationMeta[target], persistedMeta)
-        evictTranslationCache(doc)
-        recordSent(current, {
-          kind: 'translate',
-          preview: `${target} ${String(segments[0].text || '').slice(0, 60)}`,
-          chars: total,
-        })
+        if (Object.keys(persisted).length > 0) {
+          if (!isRecordObject(doc.translations)) doc.translations = {}
+          if (!isRecordObject(doc.translations[target])) doc.translations[target] = {}
+          if (!isRecordObject(doc.translationMeta)) doc.translationMeta = {}
+          if (!isRecordObject(doc.translationMeta[target])) doc.translationMeta[target] = {}
+          Object.assign(doc.translations[target], persisted)
+          Object.assign(doc.translationMeta[target], persistedMeta)
+          evictTranslationCache(doc)
+          recordSent(current, {
+            kind: 'translate',
+            preview: `${target} ${String(segments[0].text || '').slice(0, 60)}`,
+            chars: total,
+          })
+        }
+        const stats = isRecordObject(current.translationStats)
+          ? current.translationStats
+          : emptyTranslationStats()
+        stats.requests += 1
+        stats.blocks += Object.keys(result).length
+        stats.chars += Object.values(result).reduce((sum, text) => sum + String(text || '').length, 0)
+        stats.cacheHits += cached
+        stats.generated += generated
+        stats.failed += failed.length
+        stats.totalMs += Date.now() - startedAt
+        stats.updatedAt = Date.now()
+        current.translationStats = stats
         return current
       })
     }

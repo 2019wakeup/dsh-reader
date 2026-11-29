@@ -4,6 +4,7 @@ import { translationErrorInfo, translationRetryDelay } from './translation-error
 import { extractUnits, renderUnitFragment, buildTranslatedOnlyHtml, unitFromText, unitsFromPdfBlocks } from './translation/units.js'
 import { buildTranslationContext } from './translation/context.js'
 import { activeGlossary, glossaryHash } from '../../lib/glossary.js'
+import { glossaryToCsv, parseGlossaryImport } from './translation/glossary-io.js'
 
 const VIEW_STATE_PREFIX = 'dsh-reader:view:'
 
@@ -345,7 +346,11 @@ export function ReaderView(props) {
   const [cardSizes, setCardSizes] = React.useState({})
   const cardDragRef = React.useRef(null)
   const [noteDraft, setNoteDraft] = React.useState(null)
-  const [glossaryDraft, setGlossaryDraft] = React.useState({ term: '', translation: '' })
+  const [glossaryDraft, setGlossaryDraft] = React.useState({ term: '', translation: '', scope: 'global', caseSensitive: false, note: '' })
+  const [glossaryEditId, setGlossaryEditId] = React.useState('')
+  const [glossaryQuery, setGlossaryQuery] = React.useState('')
+  const [translationEdit, setTranslationEdit] = React.useState(null)
+  const glossaryImportRef = React.useRef(null)
   const [editing, setEditing] = React.useState(null)
   const [toast, setToast] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
@@ -1108,6 +1113,10 @@ export function ReaderView(props) {
           setMapFullscreen(false)
           return
         }
+        if (translationEdit) {
+          setTranslationEdit(null)
+          return
+        }
         if (selectionTranslation) {
           setSelectionTranslation(null)
           return
@@ -1178,7 +1187,7 @@ export function ReaderView(props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [doc, searchOpen, prefs.pageKeys, mapFullscreen])
+  }, [doc, searchOpen, prefs.pageKeys, mapFullscreen, translationEdit])
 
   React.useEffect(() => {
     const onPointerDown = (event) => {
@@ -1672,6 +1681,22 @@ export function ReaderView(props) {
     )
   }
 
+  const resetGlossaryDraft = () => {
+    setGlossaryDraft({ term: '', translation: '', scope: 'global', caseSensitive: false, note: '' })
+    setGlossaryEditId('')
+  }
+
+  const editGlossaryTerm = (term) => {
+    setGlossaryEditId(term.id)
+    setGlossaryDraft({
+      term: term.term,
+      translation: term.translation,
+      scope: term.scope === docKey ? 'book' : term.scope || 'global',
+      caseSensitive: term.caseSensitive === true,
+      note: term.note || '',
+    })
+  }
+
   const saveGlossaryTerm = () => {
     const term = String(glossaryDraft.term || '').trim()
     const translation = String(glossaryDraft.translation || '').trim()
@@ -1679,9 +1704,28 @@ export function ReaderView(props) {
       flash(t('label.glossaryInvalid'))
       return
     }
-    applyMutation({ op: 'glossary/upsert', term: { term, translation, scope: 'global' } })
+    const scope = glossaryDraft.scope === 'book' && docKey ? docKey : 'global'
+    const conflict = (store.glossary?.terms || []).find(
+      (item) =>
+        item.id !== glossaryEditId &&
+        item.scope === scope &&
+        item.term.toLowerCase() === term.toLowerCase() &&
+        item.translation !== translation,
+    )
+    if (conflict && !window.confirm(t('label.glossaryConflict'))) return
+    applyMutation({
+      op: 'glossary/upsert',
+      term: {
+        ...(glossaryEditId ? { id: glossaryEditId } : {}),
+        term,
+        translation,
+        scope,
+        caseSensitive: glossaryDraft.caseSensitive === true,
+        note: glossaryDraft.note || '',
+      },
+    })
       .then(() => {
-        setGlossaryDraft({ term: '', translation: '' })
+        resetGlossaryDraft()
         flash(t('label.glossarySaved'))
       })
       .catch((error) => reportError(error))
@@ -1689,6 +1733,129 @@ export function ReaderView(props) {
 
   const removeGlossaryTerm = (id) => {
     applyMutation({ op: 'glossary/remove', id }).catch((error) => reportError(error))
+  }
+
+  const importGlossary = async (event) => {
+    const file = event.target.files && event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const parsed = parseGlossaryImport(await file.text(), { docKey })
+      if (parsed.terms.length === 0) {
+        flash(parsed.errors[0] || t('label.glossaryImportEmpty'))
+        return
+      }
+      await applyMutation({ op: 'glossary/import', terms: parsed.terms })
+      flash(
+        parsed.errors.length
+          ? t('label.glossaryImportedWithErrors').replace('{n}', parsed.terms.length).replace('{e}', parsed.errors.length)
+          : t('label.glossaryImported').replace('{n}', parsed.terms.length),
+      )
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  const exportGlossary = (format) => {
+    const terms = store.glossary?.terms || []
+    if (format === 'csv') {
+      downloadBlob(new Blob([glossaryToCsv(terms)], { type: 'text/csv;charset=utf-8' }), 'glossary.csv')
+    } else {
+      downloadBlob(
+        new Blob([JSON.stringify({ version: 1, terms }, null, 2)], { type: 'application/json' }),
+        'glossary.json',
+      )
+    }
+  }
+
+  const exportFeedback = () => {
+    const feedback = Array.isArray(store.translationFeedback) ? store.translationFeedback : []
+    downloadBlob(
+      new Blob([JSON.stringify({ version: 1, feedback }, null, 2)], { type: 'application/json' }),
+      'translation-feedback.json',
+    )
+  }
+
+  const clearTranslationCache = (scope) => {
+    if (!window.confirm(t('label.clearCacheConfirm'))) return
+    const op = scope === 'lang'
+      ? { op: 'translation/clear', docKey, lang: translationLang }
+      : scope === 'book'
+        ? { op: 'translation/clear', docKey }
+        : { op: 'translation/clear' }
+    applyMutation(op)
+      .then(() => {
+        translationCacheRef.current = { ...translationCacheRef.current, [translationLang]: {} }
+        setTranslationCache(translationCacheRef.current)
+        translationStaleRef.current.clear()
+        pdfFailedRef.current.clear()
+        setPdfFailed(0)
+        setTranslationTick((tick) => tick + 1)
+        flash(t('label.cacheCleared'))
+      })
+      .catch((error) => reportError(error))
+  }
+
+  const resetTranslationStats = () => {
+    if (!window.confirm(t('label.resetStatsConfirm'))) return
+    applyMutation({ op: 'translation/stats/reset' })
+      .then(() => flash(t('label.statsResetDone')))
+      .catch((error) => reportError(error))
+  }
+
+  const openTranslationEdit = (hash, source, translation, rect) => {
+    setTranslationEdit({
+      hash,
+      source,
+      translation: translation || '',
+      rect: rect || null,
+      category: 'other',
+      note: '',
+    })
+  }
+
+  const saveTranslationOverride = () => {
+    if (!translationEdit || !translationEdit.translation.trim()) return
+    const text = translationEdit.translation.trim()
+    applyMutation({
+      op: 'translation/override',
+      docKey,
+      lang: translationLang,
+      contentHash: translationEdit.hash,
+      text,
+    })
+      .then(() => {
+        translationCacheRef.current = {
+          ...translationCacheRef.current,
+          [translationLang]: {
+            ...(translationCacheRef.current[translationLang] || {}),
+            [translationEdit.hash]: text,
+          },
+        }
+        setTranslationCache(translationCacheRef.current)
+        translationStaleRef.current.delete(translationEdit.hash)
+        translationOverrideRef.current.add(translationEdit.hash)
+        setTranslationEdit(null)
+        flash(t('label.overrideSaved'))
+      })
+      .catch((error) => reportError(error))
+  }
+
+  const saveTranslationFeedback = () => {
+    if (!translationEdit) return
+    applyMutation({
+      op: 'translation/feedback',
+      docKey,
+      lang: translationLang,
+      contentHash: translationEdit.hash,
+      category: translationEdit.category,
+      note: translationEdit.note,
+    })
+      .then(() => {
+        setTranslationEdit(null)
+        flash(t('label.feedbackSaved'))
+      })
+      .catch((error) => reportError(error))
   }
 
   const saveConceptEdit = async () => {
@@ -2163,6 +2330,71 @@ export function ReaderView(props) {
     return full.slice(start, end).trim().slice(0, 200)
   }
 
+  const renderTranslationEdit = () => {
+    if (!translationEdit) return null
+    const style = translationEdit.rect
+      ? placePanel(translationEdit.rect, 320)
+      : { left: '50%', top: '16%', transform: 'translateX(-50%)', width: 360, maxHeight: '60vh' }
+    return h(
+      'div',
+      {
+        className: 'rd-trans-card rd-translation-edit',
+        style: { ...style, padding: '12px 13px' },
+        onClick: (event) => event.stopPropagation(),
+        role: 'dialog',
+        'aria-label': t('label.override'),
+      },
+      h('div', { style: { fontSize: '12.5px', fontWeight: 600 } }, t('label.override')),
+      h('div', { className: 'rd-muted', style: { fontSize: '11px', marginTop: '4px', lineHeight: 1.5 } }, translationEdit.source.slice(0, 180)),
+      h('textarea', {
+        className: 'rd-input',
+        value: translationEdit.translation,
+        onChange: (event) => setTranslationEdit({ ...translationEdit, translation: event.target.value }),
+        style: { width: '100%', height: '84px', marginTop: '8px', padding: '6px 8px', resize: 'vertical' },
+        'aria-label': t('label.override'),
+      }),
+      h('div', { className: 'rd-muted', style: { fontSize: '11px', marginTop: '6px' } }, t('label.overrideHint')),
+      h(
+        'div',
+        { className: 'rd-actions', style: { marginTop: '8px', flexWrap: 'wrap' } },
+        h('button', { className: 'rd-btn', onClick: saveTranslationOverride }, t('action.save')),
+        h('button', { className: 'rd-btn ghost', onClick: () => setTranslationEdit(null) }, t('action.close')),
+      ),
+      h('div', { className: 'rd-setting-title', style: { fontSize: '12px', marginTop: '12px' } }, t('label.feedback')),
+      h(
+        'select',
+        {
+          className: 'rd-select',
+          value: translationEdit.category,
+          onChange: (event) => setTranslationEdit({ ...translationEdit, category: event.target.value }),
+          'aria-label': t('label.feedback'),
+          style: { width: '100%', marginTop: '4px' },
+        },
+        [
+          ['term', 'label.feedbackTerm'],
+          ['omission', 'label.feedbackOmission'],
+          ['addition', 'label.feedbackAddition'],
+          ['format', 'label.feedbackFormat'],
+          ['tone', 'label.feedbackTone'],
+          ['other', 'label.feedbackOther'],
+        ].map(([value, key]) => h('option', { key: value, value }, t(key))),
+      ),
+      h('input', {
+        className: 'rd-input',
+        placeholder: t('label.glossaryNote'),
+        value: translationEdit.note,
+        onChange: (event) => setTranslationEdit({ ...translationEdit, note: event.target.value }),
+        style: { width: '100%', marginTop: '6px' },
+        'aria-label': t('label.feedback'),
+      }),
+      h(
+        'div',
+        { className: 'rd-actions', style: { marginTop: '6px' } },
+        h('button', { className: 'rd-btn ghost', onClick: saveTranslationFeedback }, t('action.saveFeedback')),
+      ),
+    )
+  }
+
   const renderSelectionTranslation = () => {
     if (!selectionTranslation) return null
     const style = placePanel(selectionTranslation.rect, 220)
@@ -2272,10 +2504,18 @@ export function ReaderView(props) {
   const translationFrom = prefs.translateFrom || 'auto'
   const [detectedLanguage, setDetectedLanguage] = React.useState(null)
   const [forceTranslate, setForceTranslate] = React.useState(false)
-  const storeTranslations = React.useMemo(
-    () => (docKey ? store.docs?.[docKey]?.translations?.[translationLang] || {} : {}),
-    [store.docs, docKey, translationLang],
-  )
+  const storeTranslations = React.useMemo(() => {
+    if (!docKey) return {}
+    const doc = store.docs?.[docKey]
+    const translations = doc?.translations?.[translationLang] || {}
+    const overrides = doc?.translationOverrides?.[translationLang] || {}
+    const overrideMap = Object.fromEntries(
+      Object.entries(overrides)
+        .map(([hash, entry]) => [hash, typeof entry === 'string' ? entry : entry?.text])
+        .filter(([, text]) => typeof text === 'string' && text.trim()),
+    )
+    return { ...translations, ...overrideMap }
+  }, [store.docs, docKey, translationLang])
   const translationMap = React.useMemo(
     () => ({ ...storeTranslations, ...(translationCache[translationLang] || {}) }),
     [storeTranslations, translationCache, translationLang],
@@ -2299,6 +2539,7 @@ export function ReaderView(props) {
   const translationPendingRef = React.useRef(0)
   const translationFailedRef = React.useRef(new Map())
   const translationStaleRef = React.useRef(new Set())
+  const translationOverrideRef = React.useRef(new Set())
   const translationPausedRef = React.useRef(false)
   const translationAttemptsRef = React.useRef(new Map())
   const translationRetryTimerRef = React.useRef(null)
@@ -2344,6 +2585,11 @@ export function ReaderView(props) {
   React.useEffect(() => {
     translationContextRef.current = translationContext
   }, [translationContext])
+  React.useEffect(() => {
+    const overrides = docKey ? store.docs?.[docKey]?.translationOverrides?.[translationLang] || {} : {}
+    translationOverrideRef.current = new Set(Object.keys(overrides))
+  }, [store.docs, docKey, translationLang])
+
   React.useEffect(() => {
     translationSkipRef.current = sameLanguage
   }, [sameLanguage])
@@ -2440,6 +2686,7 @@ export function ReaderView(props) {
   const mergeTranslations = (lang, result) => {
     const merged = { ...(translationCacheRef.current[lang] || {}) }
     for (const [id, text] of Object.entries(result.translations || {})) {
+      if (translationOverrideRef.current.has(id)) continue
       merged[id] = text
       translationFailedRef.current.delete(id)
       translationStaleRef.current.delete(id)
@@ -2781,7 +3028,7 @@ export function ReaderView(props) {
   }
 
   const prefetchNextPdfPage = async (targetPage = pdfPageRef.current) => {
-    if (!doc || !doc.pdf || pdfPrefetchingRef.current) return
+    if (!doc || !doc.pdf || prefs.pdfPrefetch === false || pdfPrefetchingRef.current) return
     if (targetPage !== pdfPageRef.current) return
     const nextPage = targetPage + 1
     if (!Number.isFinite(doc.pdf.numPages) || nextPage > doc.pdf.numPages) return
@@ -3069,8 +3316,14 @@ export function ReaderView(props) {
       }
       div.dataset.rdHash = block.hash
       div.lang = translationLang
-      div.classList.toggle('rd-trans-stale', translationStaleRef.current.has(block.hash))
-      if (translationStaleRef.current.has(block.hash)) div.title = t('label.staleTranslation')
+      div.ondblclick = (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        openTranslationEdit(block.hash, block.plainText || block.text, text, event.currentTarget.getBoundingClientRect())
+      }
+      const stale = prefs.staleBadge !== false && translationStaleRef.current.has(block.hash)
+      div.classList.toggle('rd-trans-stale', stale)
+      div.title = stale ? t('label.staleTranslation') : ''
       keep.add(div)
     }
     for (const node of Array.from(root.querySelectorAll('.rd-trans'))) {
@@ -3876,7 +4129,7 @@ export function ReaderView(props) {
 
   const translatedOnlyHtml = React.useMemo(() => {
     if (!doc || doc.ext === '.pdf' || translationMode !== 'only') return ''
-    return buildTranslatedOnlyHtml(renderedHtml, (hash) => translationFor(translationMap, hash))
+    return buildTranslatedOnlyHtml(renderedHtml, (hash) => translationFor(translationMap, hash), translationLang)
   }, [doc, chapter, renderedHtml, translationMode, translationMap])
 
   const renderContent = () => {
@@ -4097,7 +4350,7 @@ export function ReaderView(props) {
           renderLanguageControls('rd-lang-controls-drawer'),
           h(
             'div',
-            { className: 'rd-actions', style: { marginTop: '8px', marginBottom: '8px' } },
+            { className: 'rd-actions', style: { marginTop: '8px', marginBottom: '8px' }, 'aria-live': 'polite' },
             h('span', { className: 'rd-muted', style: { fontSize: '12px' } }, `${t('label.page')} ${page}`),
             h('span', { className: 'rd-spacer' }),
             translationPending > 0
@@ -4139,8 +4392,17 @@ export function ReaderView(props) {
                   ),
                   h(
                     'div',
-                    { style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 } },
+                    { lang: translationLang, style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 } },
                     translated || t('label.untranslated'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      className: 'rd-btn ghost',
+                      style: { marginTop: '4px', fontSize: '11px' },
+                      onClick: () => openTranslationEdit(blockHash(block.text), block.text, translated || '', null),
+                    },
+                    t('label.override'),
                   ),
                 )
               }),
@@ -4504,6 +4766,14 @@ export function ReaderView(props) {
     if (drawer === 'settings') {
       const row = (label, control) =>
         h('div', { className: 'rd-setting-row' }, h('span', null, label), control)
+      const stats = store.translationStats || {}
+      const statsAvg = stats.requests > 0 ? Math.round(stats.totalMs / stats.requests) : 0
+      const statsToken = Math.round((stats.chars || 0) / 4)
+      const glossaryQueryText = glossaryQuery.trim().toLowerCase()
+      const glossaryTerms = (store.glossary?.terms || []).filter((term) =>
+        !glossaryQueryText ||
+        `${term.term} ${term.translation} ${term.note || ''}`.toLowerCase().includes(glossaryQueryText),
+      )
       body = h(
         'div',
         null,
@@ -4577,23 +4847,38 @@ export function ReaderView(props) {
           'div',
           { className: 'rd-setting-section', style: { padding: '8px 0', borderBottom: '1px dashed var(--dsw-alias-border-l1)' } },
           h('div', { className: 'rd-setting-title', style: { fontSize: '12.5px', marginBottom: '6px' } }, t('label.glossary')),
-          (store.glossary?.terms || []).length === 0
+          h('input', {
+            className: 'rd-input',
+            placeholder: t('label.glossarySearch'),
+            value: glossaryQuery,
+            onChange: (event) => setGlossaryQuery(event.target.value),
+            style: { width: '100%', marginBottom: '6px' },
+          }),
+          glossaryTerms.length === 0
             ? h('div', { className: 'rd-muted', style: { fontSize: '11.5px' } }, t('label.glossaryEmpty'))
-            : (store.glossary?.terms || []).map((term) =>
+            : glossaryTerms.map((term) =>
                 h(
                   'div',
                   { key: term.id, className: 'rd-setting-row' },
-                  h('span', null, `${term.term} → ${term.translation}`),
                   h(
-                    'button',
-                    { className: 'rd-btn ghost', onClick: () => removeGlossaryTerm(term.id) },
-                    '×',
+                    'span',
+                    null,
+                    `${term.term} → ${term.translation}`,
+                    term.scope === docKey ? ` · ${t('label.glossaryBook')}` : '',
+                    term.caseSensitive ? ' · Aa' : '',
+                    term.note ? ` · ${term.note}` : '',
+                  ),
+                  h(
+                    'div',
+                    { className: 'rd-actions', style: { margin: 0 } },
+                    h('button', { className: 'rd-btn ghost', 'aria-label': t('label.glossaryEdit'), onClick: () => editGlossaryTerm(term) }, t('action.edit')),
+                    h('button', { className: 'rd-btn ghost', 'aria-label': t('action.delete'), onClick: () => removeGlossaryTerm(term.id) }, '×'),
                   ),
                 ),
               ),
           h(
             'div',
-            { className: 'rd-actions', style: { margin: '6px 0 0' } },
+            { className: 'rd-actions', style: { margin: '6px 0 0', flexWrap: 'wrap' } },
             h('input', {
               className: 'rd-input',
               placeholder: t('label.glossaryTerm'),
@@ -4608,8 +4893,101 @@ export function ReaderView(props) {
               onChange: (event) => setGlossaryDraft({ ...glossaryDraft, translation: event.target.value }),
               style: { flex: 1, minWidth: 80 },
             }),
-            h('button', { className: 'rd-btn', onClick: saveGlossaryTerm }, t('action.add')),
+            h(
+              'select',
+              {
+                className: 'rd-select',
+                value: glossaryDraft.scope,
+                onChange: (event) => setGlossaryDraft({ ...glossaryDraft, scope: event.target.value }),
+                'aria-label': t('label.glossaryScope'),
+              },
+              h('option', { value: 'global' }, t('label.glossaryGlobal')),
+              h('option', { value: 'book', disabled: !docKey }, t('label.glossaryBook')),
+            ),
+            h(
+              'label',
+              { className: 'rd-muted', style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px' } },
+              h('input', {
+                type: 'checkbox',
+                checked: glossaryDraft.caseSensitive === true,
+                onChange: (event) => setGlossaryDraft({ ...glossaryDraft, caseSensitive: event.target.checked }),
+              }),
+              t('label.glossaryCase'),
+            ),
+            h('input', {
+              className: 'rd-input',
+              placeholder: t('label.glossaryNote'),
+              value: glossaryDraft.note,
+              onChange: (event) => setGlossaryDraft({ ...glossaryDraft, note: event.target.value }),
+              style: { flex: 1, minWidth: 80 },
+            }),
+            h('button', { className: 'rd-btn', onClick: saveGlossaryTerm }, glossaryEditId ? t('action.save') : t('action.add')),
+            glossaryEditId
+              ? h('button', { className: 'rd-btn ghost', onClick: resetGlossaryDraft }, t('action.cancel'))
+              : null,
           ),
+          h(
+            'div',
+            { className: 'rd-actions', style: { margin: '6px 0 0', flexWrap: 'wrap' } },
+            h('button', { className: 'rd-btn ghost', onClick: () => glossaryImportRef.current && glossaryImportRef.current.click() }, t('label.glossaryImport')),
+            h('button', { className: 'rd-btn ghost', onClick: () => exportGlossary('json') }, t('label.glossaryExportJson')),
+            h('button', { className: 'rd-btn ghost', onClick: () => exportGlossary('csv') }, t('label.glossaryExportCsv')),
+            h('input', {
+              ref: glossaryImportRef,
+              type: 'file',
+              accept: '.json,.csv,text/csv,application/json',
+              style: { display: 'none' },
+              onChange: importGlossary,
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'rd-setting-section', style: { padding: '8px 0', borderBottom: '1px dashed var(--dsw-alias-border-l1)' } },
+          h('div', { className: 'rd-setting-title', style: { fontSize: '12.5px', marginBottom: '6px' } }, t('label.translationStats')),
+          h('div', { className: 'rd-muted', style: { fontSize: '11.5px', lineHeight: 1.8 } },
+            `${t('label.statsRequests')} ${stats.requests || 0} · ${t('label.statsBlocks')} ${stats.blocks || 0} · ${t('label.statsChars')} ${stats.chars || 0}`,
+            h('br'),
+            `${t('label.statsCacheHits')} ${stats.cacheHits || 0} · ${t('label.statsGenerated')} ${stats.generated || 0} · ${t('label.statsFailed')} ${stats.failed || 0}`,
+            h('br'),
+            `${t('label.statsAvg')} ${statsAvg}ms · ${t('label.statsToken')} ${statsToken}`,
+          ),
+          h(
+            'div',
+            { className: 'rd-actions', style: { margin: '6px 0 0', flexWrap: 'wrap' } },
+            h('button', { className: 'rd-btn ghost', onClick: resetTranslationStats }, t('label.statsReset')),
+            h('button', { className: 'rd-btn ghost', onClick: exportFeedback }, t('label.exportFeedback')),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'rd-setting-section', style: { padding: '8px 0', borderBottom: '1px dashed var(--dsw-alias-border-l1)' } },
+          h('div', { className: 'rd-setting-title', style: { fontSize: '12.5px', marginBottom: '6px' } }, t('label.translationCache')),
+          h(
+            'div',
+            { className: 'rd-actions', style: { margin: 0, flexWrap: 'wrap' } },
+            h('button', { className: 'rd-btn ghost', disabled: !docKey, onClick: () => clearTranslationCache('lang') }, t('label.clearCacheLang')),
+            h('button', { className: 'rd-btn ghost', disabled: !docKey, onClick: () => clearTranslationCache('book') }, t('label.clearCacheBook')),
+            h('button', { className: 'rd-btn ghost', onClick: () => clearTranslationCache('all') }, t('label.clearCacheAll')),
+          ),
+        ),
+        row(
+          t('label.autoPrefetch'),
+          h('input', {
+            type: 'checkbox',
+            checked: prefs.pdfPrefetch !== false,
+            onChange: (event) => changePrefs({ pdfPrefetch: event.target.checked }),
+            'aria-label': t('label.autoPrefetch'),
+          }),
+        ),
+        row(
+          t('label.staleBadge'),
+          h('input', {
+            type: 'checkbox',
+            checked: prefs.staleBadge !== false,
+            onChange: (event) => changePrefs({ staleBadge: event.target.checked }),
+            'aria-label': t('label.staleBadge'),
+          }),
         ),
         row(
           t('label.explainModel'),
@@ -5089,6 +5467,25 @@ export function ReaderView(props) {
                 upgradingId === concept.id ? t('label.upgrading') : t('action.deepen'),
               )
             : null,
+          h(
+            'button',
+            {
+              className: 'rd-btn',
+              onClick: () => {
+                setGlossaryEditId('')
+                setGlossaryDraft({
+                  term: concept.term,
+                  translation: '',
+                  scope: 'global',
+                  caseSensitive: false,
+                  note: concept.definition || '',
+                })
+                setDrawer('settings')
+                flash(t('label.glossaryPrefilled'))
+              },
+            },
+            t('label.addToGlossary'),
+          ),
           h(
             'button',
             {
@@ -5582,6 +5979,7 @@ export function ReaderView(props) {
     renderNote(),
     renderSearch(),
     renderSelectionTranslation(),
+    renderTranslationEdit(),
     showHelp
       ? h(
           'div',

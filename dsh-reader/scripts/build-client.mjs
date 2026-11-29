@@ -37,6 +37,7 @@ const files = [
   'src/client/translation-errors.js',
   'src/client/translation/units.js',
   'src/client/translation/context.js',
+  'src/client/translation/glossary-io.js',
   'src/client/card-drag.js',
   'src/client/mindmap.js',
   'src/client/diagnostics.js',
