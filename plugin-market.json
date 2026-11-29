@@ -73,12 +73,12 @@
       },
       "versions": [
         {
-          "version": "0.16.3",
-          "publishTimestamp": 1795944519,
+          "version": "0.16.4",
+          "publishTimestamp": 1795948919,
           "source": {
             "type": "git",
             "url": "https://github.com/2019wakeup/dsh-reader.git",
-            "commit": "0d086e1f0fdf935893d109d3d3dd7565e77088a2",
+            "commit": "3b31dc1433961f926346e9747ef13722feed053a",
             "path": "dsh-reader"
           },
           "engines": {
