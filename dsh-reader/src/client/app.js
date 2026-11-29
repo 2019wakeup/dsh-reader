@@ -5,6 +5,7 @@ import { extractUnits, renderUnitFragment, buildTranslatedOnlyHtml, unitFromText
 import { buildTranslationContext } from './translation/context.js'
 import { activeGlossary, glossaryHash } from '../../lib/glossary.js'
 import { glossaryToCsv, parseGlossaryImport } from './translation/glossary-io.js'
+import { RichText } from './richtext.js'
 
 const VIEW_STATE_PREFIX = 'dsh-reader:view:'
 
@@ -2427,7 +2428,7 @@ export function ReaderView(props) {
           ? t('label.translating')
           : selectionTranslation.skipped
             ? t('label.alreadyTarget')
-            : selectionTranslation.translation || t('label.noTranslation'),
+            : h(RichText, { text: selectionTranslation.translation || t('label.noTranslation') }),
       ),
       h(
         'div',
@@ -4390,16 +4391,17 @@ export function ReaderView(props) {
                     role: 'button',
                     onClick: () => focusPdfBlock(block),
                   },
-                  h(
-                    'div',
-                    { className: 'rd-muted', style: { fontSize: '11.5px', lineHeight: 1.55 } },
-                    block.text.slice(0, 260),
-                  ),
-                  h(
-                    'div',
-                    { lang: translationLang, style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 } },
-                    translated || t('label.untranslated'),
-                  ),
+                  h(RichText, {
+                    className: 'rd-muted rd-drawer-src',
+                    style: { fontSize: '11.5px', lineHeight: 1.55 },
+                    text: block.text.slice(0, 260),
+                  }),
+                  h(RichText, {
+                    className: 'rd-drawer-translation',
+                    lang: translationLang,
+                    style: { marginTop: '5px', fontSize: '13px', lineHeight: 1.6 },
+                    text: translated || t('label.untranslated'),
+                  }),
                   h(
                     'button',
                     {
@@ -5345,11 +5347,11 @@ export function ReaderView(props) {
           ? h('div', { className: 'rd-muted', style: { fontSize: '11px', marginBottom: '7px' } }, chain.map((item) => item.term).join(' › '))
           : null,
         card.hint ? h('div', { className: 'rd-muted', style: { fontSize: '11px', marginBottom: '7px' } }, card.hint) : null,
-        h('div', { className: 'rd-def' }, concept.definition || ''),
+        h(RichText, { className: 'rd-def', text: concept.definition || '' }),
         concept.intuition
-          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.intuition') + '  '), concept.intuition)
+          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.intuition') + '  '), h(RichText, { text: concept.intuition }))
           : null,
-        concept.context ? h('div', { className: 'rd-sec' }, h('b', null, t('label.context') + '  '), concept.context) : null,
+        concept.context ? h('div', { className: 'rd-sec' }, h('b', null, t('label.context') + '  '), h(RichText, { text: concept.context })) : null,
         (concept.contexts || []).length
           ? h(
               'div',
@@ -5359,16 +5361,17 @@ export function ReaderView(props) {
                 h(
                   'div',
                   { key: index, style: { marginTop: '3px' } },
-                  (store.docs?.[entry.docKey]?.path ? basename(store.docs[entry.docKey].path) + '：' : '') + entry.note,
+                  h('div', null, (store.docs?.[entry.docKey]?.path ? basename(store.docs[entry.docKey].path) + '：' : '')),
+                  h(RichText, { text: entry.note }),
                 ),
               ),
             )
           : null,
         concept.examples && concept.examples.length
-          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.examplesTitle') + '  '), concept.examples.join('；'))
+          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.examplesTitle') + '  '), h(RichText, { text: concept.examples.join('\n\n') }))
           : null,
         concept.related && concept.related.length
-          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.related') + '  '), concept.related.join(' · '))
+          ? h('div', { className: 'rd-sec' }, h('b', null, t('label.related') + '  '), h(RichText, { text: concept.related.join(' · ') }))
           : null,
         concept.evidence && (concept.evidence.sentence || concept.evidence.quote)
           ? h(
@@ -5388,7 +5391,7 @@ export function ReaderView(props) {
                   'div',
                   { key: index, className: 'rd-qa' },
                   h('div', null, t('label.questionShort') + '：' + item.q),
-                  h('div', { className: 'rd-muted' }, t('label.answerShort') + '：' + item.a),
+                  h('div', { className: 'rd-muted' }, t('label.answerShort') + '：'), h(RichText, { text: item.a }),
                   item.web && item.web.used && item.web.sources && item.web.sources.length
                     ? h(
                         'div',

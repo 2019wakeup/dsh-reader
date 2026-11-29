@@ -185,7 +185,7 @@ async function buildFixtures() {
       c1: {
         id: 'c1',
         term: '线性一致性',
-        definition: '所有副本在同一时刻看到同一份历史，像系统只有一个副本。',
+        definition: '所有副本在同一时刻看到同一份历史，像系统只有一个副本。\n\n**强一致**\n\n| 模型 | 特点 |\n| --- | --- |\n| 线性 | 实时 |\n\n$d_k$',
         intuition: '写下即被所有人看到，没有中间窗口。',
         context: '本书用它作为最强的一致性参考点。',
         examples: ['单副本数据库'],
@@ -622,6 +622,20 @@ async function main() {
 
     await page.hover('.rd-prose .rd-term')
     await page.waitForSelector('.rd-card', { timeout: 8000 })
+    const richCard = await page
+      .waitForFunction(
+        () => {
+          const card = document.querySelector('.rd-card')
+          if (!card) return null
+          const table = Boolean(card.querySelector('.rd-rich table'))
+          const katex = Boolean(card.querySelector('.rd-rich .katex'))
+          return table && katex ? { table, katex } : null
+        },
+        { timeout: 8000 },
+      )
+      .then((handle) => handle.jsonValue())
+      .catch(() => null)
+    record('concept card renders markdown table and KaTeX', Boolean(richCard), JSON.stringify(richCard))
     await new Promise((resolve) => setTimeout(resolve, 300))
     const card = await page.evaluate(() => {
       const node = document.querySelector('.rd-card')
