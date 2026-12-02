@@ -120,6 +120,120 @@ test('accepts a normal outline and caps parts', () => {
   assert.ok(ids.size <= 20, `expected <=20 parts, got ${ids.size}`)
 })
 
+test('accepts a dense outline for a short paper and keeps the real titles', async () => {
+  // Mirrors a 6-page paper with 20 bookmarks: the old unique/total ratio rule
+  // (6/20 < 0.35) called this healthy outline broken and fell back to font size.
+  const outline = [
+    { title: 'Abstract', dest: [{ num: 0 }] },
+    { title: '1 Introduction', dest: [{ num: 0 }] },
+    {
+      title: '2 Related Work',
+      dest: [{ num: 1 }],
+      items: [
+        { title: '2.1 Multi-modal Deception Detection', dest: [{ num: 1 }] },
+        { title: '2.2 Multi-modal Information Fusion', dest: [{ num: 2 }] },
+      ],
+    },
+    {
+      title: '3 Methodology',
+      dest: [{ num: 2 }],
+      items: [
+        { title: '3.1 Problem Formulation', dest: [{ num: 2 }] },
+        { title: '3.2 Workflow of LCUNet', dest: [{ num: 2 }] },
+        { title: '3.3 Multi-modal Unified Mapping', dest: [{ num: 2 }] },
+        { title: '3.4 Loss Function', dest: [{ num: 2 }] },
+      ],
+    },
+    {
+      title: '4 Experiments',
+      dest: [{ num: 3 }],
+      items: [
+        { title: '4.1 Implementation Details', dest: [{ num: 3 }] },
+        { title: '4.2 Datasets', dest: [{ num: 3 }] },
+        { title: '4.3 Evaluation metrics', dest: [{ num: 4 }] },
+        { title: '4.4 Phase 1 Detection Results', dest: [{ num: 4 }] },
+        { title: '4.5 Phase 2 Detection Results', dest: [{ num: 4 }] },
+        { title: '4.6 Ablation Study', dest: [{ num: 4 }] },
+      ],
+    },
+    { title: '5 Conclusion', dest: [{ num: 4 }] },
+    { title: 'Acknowledgments', dest: [{ num: 5 }] },
+    { title: 'References', dest: [{ num: 5 }] },
+  ]
+  const pdf = fakePdf({ outline, pages: 6 })
+  const structure = await pdfGuideStructure(pdf)
+  const tocPages = structure.toc.map((item) => item.page)
+  assert.ok(new Set(tocPages).size / tocPages.length < 0.35, 'ratio rule would reject this outline')
+
+  const ids = structure.sections.map((section) => section.id)
+  assert.equal(new Set(ids).size, ids.length, 'section ids stay unique')
+  const titles = structure.sections.map((section) => section.title)
+  assert.ok(titles.includes('4 Experiments'))
+  assert.ok(!titles.some((title) => /键入|Information…/.test(title)))
+  // Abstract and "1 Introduction" share page 1: one unit, both titles kept.
+  assert.equal(titles[0], 'Abstract / 1 Introduction')
+})
+
+test('keeps section ids unique when chapters share a page', async () => {
+  // A dirty arXiv outline parks Introduction and Background on page 2 and also
+  // starts Model Architecture there; identical spans merge, the longer one
+  // keeps its own sections and the id gets a suffix.
+  const outline = [
+    { title: 'Introduction', dest: [{ num: 1 }] },
+    { title: 'Background', dest: [{ num: 1 }] },
+    {
+      title: 'Model Architecture',
+      dest: [{ num: 1 }],
+      items: [
+        { title: 'Encoder and Decoder Stacks', dest: [{ num: 2 }] },
+        { title: 'Attention', dest: [{ num: 3 }] },
+      ],
+    },
+    { title: 'Results', dest: [{ num: 4 }] },
+    { title: 'Conclusion', dest: [{ num: 5 }] },
+  ]
+  const pdf = fakePdf({ outline, pages: 6 })
+  const structure = await pdfGuideStructure(pdf)
+  const ids = structure.sections.map((section) => section.id)
+  assert.equal(new Set(ids).size, ids.length, 'section ids stay unique')
+  assert.equal(structure.sections[0].title, 'Introduction / Background')
+  assert.ok(structure.sections.some((section) => section.title.startsWith('Model Architecture')))
+})
+
+test('ignores placeholders and clipped diagram labels when guessing chapters', async () => {
+  const body = ['正文第一段足够长的内容。', '正文第二段继续讲述。']
+  const pages = {
+    1: [['在此处键入公式。', 19], ...body.map((line) => [line, 15])],
+    2: [['Information…', 19], ...body.map((line) => [line, 15])],
+    3: [['4 Experiments', 19], ...body.map((line) => [line, 15])],
+    4: [['4.1 Implementation Details', 19], ...body.map((line) => [line, 15])],
+    5: [['4.2 Datasets', 19], ...body.map((line) => [line, 15])],
+    6: [['References', 19], ...body.map((line) => [line, 15])],
+  }
+  const pdf = {
+    numPages: 6,
+    doc: {
+      async getPage(number) {
+        return {
+          async getTextContent() {
+            return {
+              items: (pages[number] || []).map(([str, size], index) => ({
+                str,
+                transform: [1, 0, 0, size, 0, 700 - index * 20],
+              })),
+            }
+          },
+        }
+      },
+    },
+  }
+  const chapters = await detectPdfChapters(pdf, 6)
+  assert.deepEqual(
+    chapters.map((chapter) => chapter.title),
+    ['4 Experiments', '4.1 Implementation Details', '4.2 Datasets', 'References'],
+  )
+})
+
 test('detects chapters from typography when bookmarks are broken', async () => {
   const pages = {
     1: [],
@@ -152,6 +266,61 @@ test('detects chapters from typography when bookmarks are broken', async () => {
   assert.ok(chapters && chapters.length >= 4, 'detected chapters')
   assert.equal(chapters[0].title, '版权信息')
   assert.equal(chapters[0].page, 3)
+})
+
+test('outline reliability keeps partial and short-but-dense outlines', () => {
+  const make = (pairs) => pairs.map(([level, page], index) => ({ id: `t${index}`, title: `s${index}`, level, page }))
+  // Four chapters covering only the middle of a long book are still usable.
+  assert.equal(outlineReliable(make([[1, 300], [1, 310], [1, 330], [1, 340]]), 600), true)
+  // Two big piles at the front and the back navigate no better than one pile.
+  const twoPiles = [...Array(13)].map(() => [1, 1]).concat([...Array(13)].map(() => [1, 500]))
+  assert.equal(outlineReliable(make(twoPiles), 500), false)
+  // Noise parked on a deeper level must not sink a usable chapter list.
+  const levelOne = [...Array(20)].map((_, index) => [1, index * 10 + 1])
+  const noisy = levelOne.concat([...Array(21)].map(() => [2, 1]))
+  assert.equal(outlineReliable(make(noisy), 300), true)
+})
+
+test('keeps same-start chapters separate and ids unique', async () => {
+  // Abstract ends on page 1 while "1 Introduction" runs into page 2: their page
+  // ranges differ, so both keep their own sections.
+  const outline = [
+    { title: 'Abstract', dest: [{ num: 0 }] },
+    { title: '1 Introduction', dest: [{ num: 0 }] },
+    { title: '2 Related Work', dest: [{ num: 2 }] },
+  ]
+  const pdf = fakePdf({ outline, pages: 6 })
+  const structure = await pdfGuideStructure(pdf)
+  const onPageOne = structure.sections.filter((section) => section.page === 1)
+  assert.equal(onPageOne.length, 2)
+  assert.equal(onPageOne[0].title, 'Abstract')
+  assert.ok(onPageOne[1].title.startsWith('1 Introduction'))
+  const ids = structure.sections.map((section) => section.id)
+  assert.equal(new Set(ids).size, ids.length, 'section ids stay unique')
+})
+
+test('accepts a real title that ends with an ellipsis', async () => {
+  const headings = ['等等……', '第一章 概述', '第二章 方法', '第三章 实验', '第四章 结果', '参考文献']
+  const pdf = {
+    numPages: 6,
+    doc: {
+      async getPage(number) {
+        return {
+          async getTextContent() {
+            return {
+              items: [
+                { str: headings[number - 1], transform: [1, 0, 0, 19, 0, 700] },
+                { str: '正文第一段足够长的内容。', transform: [1, 0, 0, 15, 0, 660] },
+                { str: '正文第二段继续讲述。', transform: [1, 0, 0, 15, 0, 640] },
+              ],
+            }
+          },
+        }
+      },
+    },
+  }
+  const chapters = await detectPdfChapters(pdf, 6)
+  assert.equal(chapters[0].title, '等等……')
 })
 
 test('pdf structure merges outline chapters into parts and sections', async () => {
