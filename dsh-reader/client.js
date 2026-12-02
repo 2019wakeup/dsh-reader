@@ -4416,15 +4416,28 @@ function mergeAdjacentChapters(chapters, factor) {
 
 /**
  * Broken PDFs exist: one real book had 26 bookmarks where most pointed at the
- * same page. Treat an outline as unreliable when pages are mostly duplicated
- * or out of order, and fall back to page groups instead of lying.
+ * same page. Treat an outline as unreliable when one page carries most of the
+ * tree, when the entries barely advance through the document, or when pages
+ * run backwards.
+ *
+ * The pile-up test is relative to the biggest group, not to the unique/total
+ * ratio: a six-page paper legitimately has several sections per page (20
+ * bookmarks over 6 pages is a healthy outline), and a ratio test sends those
+ * files down the typography fallback for no reason.
  */
 function outlineReliable(toc, numPages) {
   const entries = (toc || []).filter((entry) => entry.page)
   if (entries.length < 2) return false
   const pages = entries.map((entry) => entry.page)
-  const unique = new Set(pages).size
-  if (unique / pages.length < 0.35) return false
+  const piles = new Map()
+  for (const page of pages) piles.set(page, (piles.get(page) || 0) + 1)
+  if (piles.size < 2) return false
+  const biggestPile = Math.max(...piles.values())
+  if (biggestPile / pages.length > 0.5) return false
+  // A stub outline (a couple of entries parked on the title page) cannot
+  // navigate the document; fall back rather than pretend it can.
+  const span = Math.max(...pages) - Math.min(...pages)
+  if (numPages > 4 && span / numPages < 0.1) return false
   let backwards = 0
   for (let index = 1; index < pages.length; index += 1) {
     if (pages[index] < pages[index - 1]) backwards += 1
@@ -4447,6 +4460,26 @@ function chaptersFromToc(toc, numPages) {
     }
   }
   return null
+}
+
+/**
+ * Leftovers that must never become a chapter title. Figures and screenshots
+ * pasted into a paper carry stray text: Word template placeholders ("在此处
+ * 键入公式。"), captions and labels cut off with an ellipsis. They are real
+ * glyphs with a real font size, so the size heuristic happily picks them.
+ */
+const PLACEHOLDER_HEADING =
+  /(在此处?键入|键入(?:公式|文字|内容)|type equation here|insert (?:text|equation|formula) here)/i
+
+/** A candidate line is a plausible heading: meaningful, short, not a fragment. */
+function usableHeading(value) {
+  if (value.length < 2 || value.length > 48) return false
+  if (/^[0-9\s.．-]+$/.test(value)) return false
+  if (/^(图|表|资料来源|数据来源)/.test(value)) return false
+  if (PLACEHOLDER_HEADING.test(value)) return false
+  // Diagram labels truncated by the layout end in an ellipsis; headings do not.
+  if (/[…⋯]\s*$|\.{3,}\s*$/.test(value)) return false
+  return true
 }
 
 /**
@@ -4482,9 +4515,7 @@ async function detectPdfChapters(pdf, numPages = pdf.numPages) {
     let heading = null
     for (const line of all) {
       const value = line.text.trim()
-      if (value.length < 2 || value.length > 48) continue
-      if (/^[0-9\s.．-]+$/.test(value)) continue
-      if (/^(图|表|资料来源|数据来源)/.test(value)) continue
+      if (!usableHeading(value)) continue
       if (line.height >= Math.max(median * 1.18, median + 2)) {
         heading = value
         break
@@ -4503,13 +4534,38 @@ async function detectPdfChapters(pdf, numPages = pdf.numPages) {
 }
 
 /**
+ * Short papers routinely put several top-level sections on one page (Abstract
+ * and "1 Introduction" share page 1). Planning page by page would emit two
+ * sections with the same id and the same text, so fold coincident chapters
+ * into one unit and keep both titles.
+ */
+function mergeCoincidentChapters(chapters) {
+  const merged = []
+  for (const chapter of chapters || []) {
+    const last = merged[merged.length - 1]
+    // Same span only: a multi-page chapter that merely starts on the same page
+    // still needs its own sections, and folding it in would blur the titles.
+    const coincident =
+      last && !last.fallback && !chapter.fallback && chapter.page === last.page && chapter.end === last.end
+    if (!coincident) {
+      merged.push({ ...chapter })
+      continue
+    }
+    if (chapter.title && !last.title.includes(chapter.title)) {
+      last.title = `${last.title} / ${chapter.title}`
+    }
+  }
+  return merged
+}
+
+/**
  * Build leaf sections for a bounded page budget. Leading chapter titles are
  * preserved, and chapters longer than the average are split into parts.
  */
 function planPdfSections(chapters, numPages, options = {}) {
   const budget = Math.max(4, options.maxSections || 48)
   const maxParts = Math.max(2, options.maxParts || 24)
-  let working = chapters
+  let working = mergeCoincidentChapters(chapters)
   if (working.length > maxParts) {
     working = mergeAdjacentChapters(working, Math.ceil(working.length / maxParts))
   }
@@ -4577,7 +4633,14 @@ async function pdfGuideStructure(pdf, options = {}) {
   }
   const plan = planPdfSections(chapters, numPages, options)
   const sections = []
+  const usedIds = new Map()
   for (const unit of plan) {
+    // Two chapters can still land on the same page range when the outline is
+    // dirty; ids drive map lookups and React keys, so keep them unique.
+    const base = `p${unit.page}-${unit.end}`
+    const seen = usedIds.get(base) || 0
+    usedIds.set(base, seen + 1)
+    const id = seen ? `${base}-${seen + 1}` : base
     let text = ''
     for (let pageNumber = unit.page; pageNumber <= unit.end; pageNumber += 1) {
       const page = await pdf.doc.getPage(pageNumber)
@@ -4587,7 +4650,7 @@ async function pdfGuideStructure(pdf, options = {}) {
     const clean = sampleText(text, options.maxChars || 6000)
     if (!clean) continue
     sections.push({
-      id: `p${unit.page}-${unit.end}`,
+      id,
       title: unit.title,
       level: 1,
       page: unit.page,
