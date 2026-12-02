@@ -268,6 +268,61 @@ test('detects chapters from typography when bookmarks are broken', async () => {
   assert.equal(chapters[0].page, 3)
 })
 
+test('outline reliability keeps partial and short-but-dense outlines', () => {
+  const make = (pairs) => pairs.map(([level, page], index) => ({ id: `t${index}`, title: `s${index}`, level, page }))
+  // Four chapters covering only the middle of a long book are still usable.
+  assert.equal(outlineReliable(make([[1, 300], [1, 310], [1, 330], [1, 340]]), 600), true)
+  // Two big piles at the front and the back navigate no better than one pile.
+  const twoPiles = [...Array(13)].map(() => [1, 1]).concat([...Array(13)].map(() => [1, 500]))
+  assert.equal(outlineReliable(make(twoPiles), 500), false)
+  // Noise parked on a deeper level must not sink a usable chapter list.
+  const levelOne = [...Array(20)].map((_, index) => [1, index * 10 + 1])
+  const noisy = levelOne.concat([...Array(21)].map(() => [2, 1]))
+  assert.equal(outlineReliable(make(noisy), 300), true)
+})
+
+test('keeps same-start chapters separate and ids unique', async () => {
+  // Abstract ends on page 1 while "1 Introduction" runs into page 2: their page
+  // ranges differ, so both keep their own sections.
+  const outline = [
+    { title: 'Abstract', dest: [{ num: 0 }] },
+    { title: '1 Introduction', dest: [{ num: 0 }] },
+    { title: '2 Related Work', dest: [{ num: 2 }] },
+  ]
+  const pdf = fakePdf({ outline, pages: 6 })
+  const structure = await pdfGuideStructure(pdf)
+  const onPageOne = structure.sections.filter((section) => section.page === 1)
+  assert.equal(onPageOne.length, 2)
+  assert.equal(onPageOne[0].title, 'Abstract')
+  assert.ok(onPageOne[1].title.startsWith('1 Introduction'))
+  const ids = structure.sections.map((section) => section.id)
+  assert.equal(new Set(ids).size, ids.length, 'section ids stay unique')
+})
+
+test('accepts a real title that ends with an ellipsis', async () => {
+  const headings = ['等等……', '第一章 概述', '第二章 方法', '第三章 实验', '第四章 结果', '参考文献']
+  const pdf = {
+    numPages: 6,
+    doc: {
+      async getPage(number) {
+        return {
+          async getTextContent() {
+            return {
+              items: [
+                { str: headings[number - 1], transform: [1, 0, 0, 19, 0, 700] },
+                { str: '正文第一段足够长的内容。', transform: [1, 0, 0, 15, 0, 660] },
+                { str: '正文第二段继续讲述。', transform: [1, 0, 0, 15, 0, 640] },
+              ],
+            }
+          },
+        }
+      },
+    },
+  }
+  const chapters = await detectPdfChapters(pdf, 6)
+  assert.equal(chapters[0].title, '等等……')
+})
+
 test('pdf structure merges outline chapters into parts and sections', async () => {
   const outline = [
     { title: 'Chapter One', dest: [{ num: 0 }] },
