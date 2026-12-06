@@ -5741,22 +5741,63 @@ function annotationsMarkdown(store, now = Date.now()) {
 
 
 
+/** Newest annotation timestamp in a doc entry, 0 when it has none. */
+function newestAnnotationAt(doc) {
+  let newest = 0
+  for (const annotation of Array.isArray(doc.annotations) ? doc.annotations : []) {
+    const at = Number(annotation && (annotation.createdAt ?? annotation.at))
+    if (Number.isFinite(at) && at > newest) newest = at
+  }
+  return newest
+}
+
 /**
- * Find a stale document entry that shares the current path but has a different
- * fingerprint and still carries annotations to migrate.
+ * Every stale document entry that shares the current path, still carries
+ * annotations and belongs to a different fingerprint. A document that was
+ * edited several times leaves one entry per version, so callers must migrate
+ * all of them instead of only the first one found.
+ * Ordered by most recently annotated first, which is the version the reader
+ * is most likely to recognise.
+ * @param {Record<string, {path?: string, annotations?: unknown[]}>} docs
+ * @param {string} path current document path
+ * @param {string} key current fingerprint
+ * @returns {Array<{fromKey: string, count: number, at: number}>}
+ */
+function staleDocsFor(docs, path, key) {
+  const found = []
+  for (const [docKey, doc] of Object.entries(docs || {})) {
+    if (docKey === key) continue
+    if (!doc || normalizeRelPath(doc.path) !== normalizeRelPath(path)) continue
+    const annotations = Array.isArray(doc.annotations) ? doc.annotations : []
+    if (annotations.length === 0) continue
+    found.push({ fromKey: docKey, count: annotations.length, at: newestAnnotationAt(doc) })
+  }
+  return found.sort((a, b) => b.at - a.at || b.count - a.count)
+}
+
+/**
+ * The relink offer shown above the document, or null when nothing is stale.
+ * `count` is the total number of annotations waiting to be merged.
+ * @param {Record<string, {path?: string, annotations?: unknown[]}>} docs
+ * @param {string} path current document path
+ * @param {string} key current fingerprint
+ */
+function relinkPlan(docs, path, key) {
+  const entries = staleDocsFor(docs, path, key)
+  if (entries.length === 0) return null
+  return { entries, count: entries.reduce((sum, entry) => sum + entry.count, 0) }
+}
+
+/**
+ * Find one stale document entry that shares the current path but has a
+ * different fingerprint and still carries annotations to migrate.
  * @param {Record<string, {path?: string, annotations?: unknown[]}>} docs
  * @param {string} path current document path
  * @param {string} key current fingerprint
  */
 function staleDocFor(docs, path, key) {
-  for (const [docKey, doc] of Object.entries(docs || {})) {
-    if (docKey === key) continue
-    if (!doc || normalizeRelPath(doc.path) !== normalizeRelPath(path)) continue
-    if (Array.isArray(doc.annotations) && doc.annotations.length > 0) {
-      return { fromKey: docKey, count: doc.annotations.length }
-    }
-  }
-  return null
+  const [first] = staleDocsFor(docs, path, key)
+  return first ? { fromKey: first.fromKey, count: first.count } : null
 }
 
 
@@ -7691,6 +7732,9 @@ function ReaderView(props) {
   const [showHelp, setShowHelp] = React.useState(false)
   const [pendingAnchor, setPendingAnchor] = React.useState(null)
   const [relink, setRelink] = React.useState(null)
+  // Fingerprint the reader already dismissed or migrated; the store can arrive
+  // or change after the offer was shown, and it must not pop back up.
+  const relinkSettledRef = React.useRef(null)
   const [mergeTarget, setMergeTarget] = React.useState('')
   const [conceptSort, setConceptSort] = React.useState('recent')
   const [conceptScope, setConceptScope] = React.useState(null)
@@ -8584,7 +8628,8 @@ function ReaderView(props) {
         next.pdf.tocReliable = false
       }
       const key = next.fingerprint || entry.path
-      setRelink(staleDocFor(store.docs, entry.path, key))
+      relinkSettledRef.current = null
+      setRelink(relinkPlan(store.docs, entry.path, key))
       if (next.fingerprint) {
         api
           .mutate(sessionId, {
@@ -8706,6 +8751,19 @@ function ReaderView(props) {
       },
     )
   }, [sessionId, entries, doc])
+
+  // The store and the file list load in parallel, and a document restored from
+  // the saved view can finish loading before the store is here. `openDoc` then
+  // saw an empty store and could not offer to migrate the old annotations, so
+  // recompute the offer as soon as the store lands (or changes) instead of
+  // leaving those annotations invisible for this open.
+  React.useEffect(() => {
+    if (!doc || !doc.fingerprint) return
+    if (relink) return
+    if (relinkSettledRef.current === doc.fingerprint) return
+    const next = relinkPlan(store.docs, doc.path, doc.fingerprint)
+    if (next) setRelink(next)
+  }, [doc, store, relink])
 
   // Reading-position reporting (spec §6.1): one throttled POST per document /
   // page / chapter change, with the context window the host caches for tools.
@@ -13292,8 +13350,13 @@ function ReaderView(props) {
             {
               className: 'rd-btn',
               onClick: () =>
-                applyMutation({ op: 'doc/relink', fromKey: relink.fromKey, toKey: docKey })
+                applyMutation({
+                  op: 'doc/relink',
+                  fromKeys: relink.entries.map((entry) => entry.fromKey),
+                  toKey: docKey,
+                })
                   .then(() => {
+                    relinkSettledRef.current = docKey
                     setRelink(null)
                     flash(t('label.relinked'))
                   })
@@ -13301,7 +13364,17 @@ function ReaderView(props) {
             },
             t('action.relink'),
           ),
-          h('button', { className: 'rd-btn ghost', onClick: () => setRelink(null) }, t('action.dismiss')),
+          h(
+            'button',
+            {
+              className: 'rd-btn ghost',
+              onClick: () => {
+                relinkSettledRef.current = docKey
+                setRelink(null)
+              },
+            },
+            t('action.dismiss'),
+          ),
         )
       : null,
     h('div', { className: 'rd-body' }, renderContent(), renderDrawer()),

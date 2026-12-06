@@ -1454,6 +1454,73 @@ test('doc/relink moves annotations from a stale fingerprint', async (t) => {
   assert.equal(store.docs.old, undefined)
 })
 
+test('doc/relink merges every stale version and drops the empty shells', async (t) => {
+  const { call, cwd } = await setup(t)
+  const mutate = (body) =>
+    call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
+  await mutate({ op: 'doc/upsert', docKey: 'v1', path: 'a.md' })
+  await mutate({ op: 'doc/upsert', docKey: 'v2', path: 'a.md' })
+  await mutate({ op: 'doc/upsert', docKey: 'v3', path: 'a.md' })
+  await mutate({ op: 'doc/upsert', docKey: 'shell', path: 'a.md' })
+  await mutate({ op: 'doc/upsert', docKey: 'elsewhere', path: 'b.md' })
+  await mutate({ op: 'annotation/add', docKey: 'v1', annotation: { id: 'a1', quote: 'x', createdAt: 100 } })
+  await mutate({ op: 'annotation/add', docKey: 'v2', annotation: { id: 'a2', quote: 'y', createdAt: 300 } })
+  await mutate({ op: 'annotation/add', docKey: 'v2', annotation: { id: 'a3', quote: 'z', createdAt: 200 } })
+  // The same id in two versions must not be duplicated in the target.
+  await mutate({ op: 'annotation/add', docKey: 'v1', annotation: { id: 'a2', quote: 'dup', createdAt: 50 } })
+  const res = await mutate({ op: 'doc/relink', fromKeys: ['v2', 'v1'], toKey: 'v3' })
+  const store = (await res.json()).store
+  assert.deepEqual(
+    store.docs.v3.annotations.map((annotation) => annotation.id),
+    ['a2', 'a3', 'a1'],
+  )
+  assert.equal(store.docs.v1, undefined)
+  assert.equal(store.docs.v2, undefined)
+  assert.equal(store.docs.shell, undefined, 'empty same-path shell is pruned')
+  assert.ok(store.docs.elsewhere, 'entries for another path are untouched')
+  assert.equal(store.revision > 0, true)
+
+  // A later read from disk keeps the merged result.
+  const onDisk = JSON.parse(await fs.readFile(path.join(cwd, '.dsh-reader/store.json'), 'utf8'))
+  assert.equal(onDisk.docs.v3.annotations.length, 3)
+  assert.equal(onDisk.docs.shell, undefined)
+})
+
+test('doc/relink keeps a guide that only the stale entry had', async (t) => {
+  const { call, cwd } = await setup(t)
+  await fs.mkdir(path.join(cwd, '.dsh-reader'), { recursive: true })
+  await fs.writeFile(
+    path.join(cwd, '.dsh-reader/store.json'),
+    JSON.stringify({
+      version: 2,
+      revision: 1,
+      prefs: {},
+      docs: {
+        old: { path: 'a.md', size: 1, mtime: 0, annotations: [{ id: 'a1', quote: 'x' }], positions: {}, guide: { parts: [] } },
+        current: { path: 'a.md', size: 2, mtime: 0, annotations: [], positions: {} },
+        shell: { path: 'a.md', size: 0, mtime: 0, annotations: [], positions: {} },
+      },
+      concepts: {},
+      debug: { lastSent: [], lastError: null, errors: [] },
+    }),
+  )
+  const mutate = (body) =>
+    call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
+  const store = (await (await mutate({ op: 'doc/relink', fromKey: 'old', toKey: 'current' })).json()).store
+  assert.equal(store.docs.current.annotations[0].id, 'a1')
+  assert.ok(store.docs.current.guide, 'guide survives the relink')
+  assert.equal(store.docs.shell, undefined, 'empty shell without a guide is pruned')
+})
+
+test('doc/relink rejects a request without a known source', async (t) => {
+  const { call } = await setup(t)
+  const res = await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'doc/relink', fromKeys: ['nope'], toKey: 'current' }),
+  })
+  assert.equal(res.status, 400)
+})
+
 test('persists the pdf spread preference', async (t) => {
   const { call } = await setup(t)
   const res = await call('/dsh-reader-live/api/mutate?sessionId=s1', {

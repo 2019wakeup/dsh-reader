@@ -693,21 +693,43 @@ function applyMutation(store, body) {
     return store
   }
   if (op === 'doc/relink') {
-    const { fromKey, toKey } = body
-    if (typeof fromKey !== 'string' || typeof toKey !== 'string' || fromKey === toKey) {
-      throw httpError(400, 'invalid relink')
-    }
-    const source = store.docs && store.docs[fromKey]
-    if (!source) throw httpError(400, 'unknown doc')
+    const { toKey } = body
+    if (typeof toKey !== 'string') throw httpError(400, 'invalid relink')
+    // A document edited several times leaves one entry per fingerprint. Migrate
+    // every stale version in one step, newest annotation first, so annotations
+    // are not stranded on an older copy that the next relink would never reach.
+    const fromKeys = Array.isArray(body.fromKeys)
+      ? body.fromKeys.filter((key) => typeof key === 'string' && key !== toKey)
+      : typeof body.fromKey === 'string' && body.fromKey !== toKey
+        ? [body.fromKey]
+        : []
+    const sources = [...new Set(fromKeys)].filter((key) => store.docs && store.docs[key])
+    if (sources.length === 0) throw httpError(400, 'unknown doc')
     const target = docOf(store, toKey)
-    if (!target.path && source.path) target.path = source.path
-    const seen = new Set(target.annotations.map((item) => item && item.id))
-    for (const annotation of source.annotations || []) {
-      if (annotation && annotation.id && !seen.has(annotation.id)) target.annotations.push(annotation)
+    const seen = new Set(target.annotations.map((item) => item && item.id).filter(Boolean))
+    for (const fromKey of sources) {
+      const source = store.docs[fromKey]
+      if (!target.path && source.path) target.path = source.path
+      for (const annotation of source.annotations || []) {
+        if (annotation && annotation.id && seen.has(annotation.id)) continue
+        if (annotation && annotation.id) seen.add(annotation.id)
+        target.annotations.push(annotation)
+      }
+      if (!target.guide && source.guide) target.guide = source.guide
+      if (!target.positions || Object.keys(target.positions).length === 0) target.positions = source.positions || {}
+      delete store.docs[fromKey]
     }
-    if (!target.guide && source.guide) target.guide = source.guide
-    if (!target.positions || Object.keys(target.positions).length === 0) target.positions = source.positions || {}
-    delete store.docs[fromKey]
+    // Drop the empty shells the old versions left behind, but keep anything the
+    // reader may still need (a generated guide) — only the migrations above make
+    // it safe to believe those entries are dead weight.
+    if (target.path) {
+      for (const [docKey, doc] of Object.entries(store.docs)) {
+        if (docKey === toKey || !doc || doc.path !== target.path) continue
+        if ((doc.annotations || []).length > 0) continue
+        if (doc.guide) continue
+        delete store.docs[docKey]
+      }
+    }
     return store
   }
   if (op === 'occurrence/add') {

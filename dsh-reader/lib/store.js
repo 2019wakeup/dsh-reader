@@ -160,11 +160,19 @@ function normalizeDocs(raw) {
       ...(isRecord(doc.translationOverrides) && Object.keys(doc.translationOverrides).length
         ? { translationOverrides: normalizeTranslationOverrides(doc.translationOverrides) }
         : {}),
-      ...(isRecord(doc.guide) && Array.isArray(doc.guide.sections)
+      // Guides are generated as `parts` (one entry per 篇章) while older builds
+      // wrote `sections`. Normalizing only the older shape silently dropped every
+      // generated guide on the next read+write, so accept both.
+      ...(isRecord(doc.guide) && (Array.isArray(doc.guide.sections) || Array.isArray(doc.guide.parts))
         ? {
             guide: {
               ...doc.guide,
-              sections: doc.guide.sections.filter((section) => isRecord(section)),
+              ...(Array.isArray(doc.guide.sections)
+                ? { sections: doc.guide.sections.filter((section) => isRecord(section)) }
+                : {}),
+              ...(Array.isArray(doc.guide.parts)
+                ? { parts: doc.guide.parts.filter((part) => isRecord(part)) }
+                : {}),
               questions: Array.isArray(doc.guide.questions) ? doc.guide.questions : [],
             },
           }
