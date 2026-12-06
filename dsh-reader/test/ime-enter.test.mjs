@@ -56,6 +56,7 @@ const concept = {
   depth: 'full',
   source: 'agent',
   status: 'ready',
+  docPath: 'book.md',
   createdAt: 1,
   updatedAt: 1,
   occurrences: [],

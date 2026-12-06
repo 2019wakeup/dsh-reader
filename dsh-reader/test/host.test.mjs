@@ -416,7 +416,7 @@ test('occurrences on different pdf pages are kept separately', async (t) => {
   assert.deepEqual(body.concept.occurrences.map((item) => item.page), [12, 87])
 })
 
-test('a second document appends a second occurrence', async (t) => {
+test('a second document keeps its own card and its own occurrence', async (t) => {
   const { call } = await setup(t)
   const mutate = (body) =>
     call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
@@ -427,10 +427,11 @@ test('a second document appends a second occurrence', async (t) => {
       method: 'POST',
       body: JSON.stringify({ term: 'occ-b', sentence: 's', paragraph: 'p', docKey, chapter: 0, quote: 'occ-b', occurrence: 0 }),
     })
-  await post('fp1')
-  const second = await post('fp2')
-  const body = await second.json()
-  assert.equal(body.concept.occurrences.length, 2)
+  const first = await (await post('fp1')).json()
+  const second = await (await post('fp2')).json()
+  assert.equal(first.concept.occurrences.length, 1)
+  assert.equal(second.concept.occurrences.length, 1)
+  assert.equal(second.concept.docPath, 'b.md')
 })
 
 test('rejects an occurrence for a docKey that is not in the store', async (t) => {
@@ -812,13 +813,21 @@ test('concurrent explanations of one term share a model call', async (t) => {
   const mutate = (body) =>
     call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
   await mutate({ op: 'doc/upsert', docKey: 'fp1', path: 'a.md' })
-  await mutate({ op: 'doc/upsert', docKey: 'fp2', path: 'b.md' })
-  const explain = (docKey) =>
+  const explain = (chapter) =>
     call('/dsh-reader-live/api/explain?sessionId=s1', {
       method: 'POST',
-      body: JSON.stringify({ term: '同词', sentence: 's', paragraph: 'p', docKey, chapter: 0, quote: '同词', occurrence: 0 }),
+      body: JSON.stringify({
+        term: '同词',
+        sentence: 's',
+        paragraph: 'p',
+        docKey: 'fp1',
+        docPath: 'a.md',
+        chapter,
+        quote: '同词',
+        occurrence: 0,
+      }),
     })
-  const [first, second] = await Promise.all([explain('fp1'), explain('fp2')])
+  const [first, second] = await Promise.all([explain(0), explain(1)])
   assert.equal((await first.json()).concept.term, '同词')
   assert.equal((await second.json()).concept.term, '同词')
   assert.equal(calls(), 1, 'one model call for both readers')
@@ -826,6 +835,46 @@ test('concurrent explanations of one term share a model call', async (t) => {
   const concepts = Object.values(store.concepts).filter((concept) => concept.term === '同词')
   assert.equal(concepts.length, 1)
   assert.equal(concepts[0].occurrences.length, 2)
+})
+
+test('the same term in another document gets its own card', async (t) => {
+  const { call, calls } = await setup(t)
+  const mutate = (body) =>
+    call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
+  await mutate({ op: 'doc/upsert', docKey: 'fp1', path: 'a.md' })
+  await mutate({ op: 'doc/upsert', docKey: 'fp2', path: 'b.md' })
+  const explain = (docKey, sentence, paragraph) =>
+    call('/dsh-reader-live/api/explain?sessionId=s1', {
+      method: 'POST',
+      body: JSON.stringify({
+        term: '同词',
+        sentence,
+        paragraph,
+        docKey,
+        chapter: 0,
+        quote: '同词',
+        occurrence: 0,
+      }),
+    })
+  const first = await (await explain('fp1', '甲书的句子', '甲书的段落')).json()
+  assert.equal(first.concept.docPath, 'a.md')
+  const before = calls()
+  const second = await (await explain('fp2', '乙书的句子', '乙书的段落')).json()
+  assert.notEqual(second.concept.id, first.concept.id, 'another book is another card')
+  assert.equal(second.concept.docPath, 'b.md')
+  assert.equal(calls(), before + 1, 'the second book is explained again')
+
+  const store = (await (await call('/dsh-reader-live/api/store?sessionId=s1')).json()).store
+  const concepts = Object.values(store.concepts).filter((concept) => concept.term === '同词')
+  assert.equal(concepts.length, 2)
+  assert.deepEqual(concepts.map((concept) => concept.docPath).sort(), ['a.md', 'b.md'])
+  assert.deepEqual(concepts.map((concept) => concept.occurrences.length), [1, 1])
+
+  // Re-asking inside the first book still reuses that book's card.
+  const thirdCalls = calls()
+  const third = await (await explain('fp1', '甲书另一句', '甲书另一段')).json()
+  assert.equal(third.concept.id, first.concept.id)
+  assert.equal(calls(), thirdCalls, 'a known document is cached')
 })
 
 test('routes simple explanations through the quick prompt and low effort', async (t) => {
@@ -1353,33 +1402,80 @@ test('import rejects a malformed store', async (t) => {
   assert.equal(res.status, 400)
 })
 
-test('a concept reused from another book gains one usage note', async (t) => {
+test('a re-edited document gains one usage note instead of a second card', async (t) => {
   const llmReply = (options) =>
-    options.system.includes('具体怎么用') ? '{"note":"本书偏工程实现"}' : '{"definition":"D"}'
+    options.system.includes('具体怎么用') ? '{"note":"改版后偏实现"}' : '{"definition":"D"}'
   const { call, calls } = await setup(t, { llmReply })
   const mutate = (body) =>
     call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
   await mutate({ op: 'doc/upsert', docKey: 'fp1', path: 'a.md' })
-  await mutate({ op: 'doc/upsert', docKey: 'fp2', path: 'b.md' })
+  await mutate({ op: 'doc/upsert', docKey: 'fp3', path: 'a.md' })
   await mutate({
     op: 'concept/upsert',
-    concept: { id: 'c1', term: 'T', definition: 'D', evidence: { docKey: 'fp1' } },
+    concept: { id: 'c1', term: 'T', definition: 'D', depth: 'full', docPath: 'a.md', evidence: { docKey: 'fp1' } },
   })
   const explain = (docKey, sentence) =>
     call('/dsh-reader-live/api/explain?sessionId=s1', {
       method: 'POST',
       body: JSON.stringify({ term: 'T', sentence, docTitle: '书', docKey, quote: 'T', occurrence: 0, depth: 'full' }),
     })
-  const upgrade = await (await explain('fp1', '本书句子')).json()
-  assert.equal(upgrade.concept.depth, 'full', 'full depth upgrades the seeded concept')
-  const first = await (await explain('fp2', '另一本书的句子')).json()
-  assert.equal(first.concept.contexts.length, 1)
-  assert.equal(first.concept.contexts[0].note, '本书偏工程实现')
-
   const before = calls()
-  const second = await (await explain('fp2', '同一本书的另一句')).json()
+  const first = await (await explain('fp3', '同一本书改版后的句子')).json()
+  assert.equal(first.concept.id, 'c1', 'the card stays with the file, not with the fingerprint')
+  assert.equal(first.concept.docPath, 'a.md')
+  assert.equal(first.concept.contexts.length, 1)
+  assert.equal(first.concept.contexts[0].note, '改版后偏实现')
+  assert.equal(calls(), before + 1)
+
+  const again = calls()
+  const second = await (await explain('fp3', '同一版本的另一句')).json()
   assert.equal(second.concept.contexts.length, 1, 'no duplicate note for the same book')
-  assert.equal(calls(), before, 'no extra model call for a known book')
+  assert.equal(calls(), again, 'no extra model call for a known version')
+})
+
+test('editing a card keeps the document it belongs to', async (t) => {
+  const { call } = await setup(t)
+  const mutate = (body) =>
+    call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
+  await mutate({ op: 'doc/upsert', docKey: 'fp1', path: 'a.md' })
+  const created = await (await call('/dsh-reader-live/api/explain?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ term: '固定词', sentence: 's', paragraph: 'p', docKey: 'fp1', docPath: 'a.md', quote: '固定词', occurrence: 0 }),
+  })).json()
+  assert.equal(created.concept.docPath, 'a.md')
+  await mutate({ op: 'concept/upsert', concept: { id: created.concept.id, term: '固定词', definition: '改过的定义' } })
+  const store = (await (await call('/dsh-reader-live/api/store?sessionId=s1')).json()).store
+  assert.equal(store.concepts[created.concept.id].docPath, 'a.md', 'an edit cannot move the card')
+  assert.equal(store.concepts[created.concept.id].definition, '改过的定义')
+})
+
+test('cards from two documents cannot be merged', async (t) => {
+  const { call } = await setup(t)
+  const mutate = (body) =>
+    call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
+  await mutate({ op: 'concept/upsert', concept: { id: 'left', term: '甲词', docPath: 'a.md' } })
+  await mutate({ op: 'concept/upsert', concept: { id: 'right', term: '乙词', docPath: 'b.md' } })
+  const res = await mutate({ op: 'concept/merge', fromId: 'left', toId: 'right' })
+  assert.equal(res.status, 400)
+  assert.match((await res.json()).error, /different documents/)
+})
+
+test('an explanation outside any document never joins a document card', async (t) => {
+  const { call } = await setup(t)
+  await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'doc/upsert', docKey: 'fp1', path: 'a.md' }),
+  })
+  const explain = (body) =>
+    call('/dsh-reader-live/api/explain?sessionId=s1', {
+      method: 'POST',
+      body: JSON.stringify({ term: '漂浮词', sentence: 's', paragraph: 'p', ...body }),
+    })
+  const floating = await (await explain({})).json()
+  assert.equal(floating.concept.docPath, null)
+  const inDoc = await (await explain({ docKey: 'fp1', docPath: 'a.md', quote: '漂浮词', occurrence: 0 })).json()
+  assert.notEqual(inDoc.concept.id, floating.concept.id)
+  assert.equal(inDoc.concept.docPath, 'a.md')
 })
 
 test('import joins the write queue so a concurrent mutation cannot drop it', async (t) => {

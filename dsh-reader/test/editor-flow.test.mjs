@@ -46,9 +46,9 @@ function resetStore() {
     version: 2,
     prefs: {},
     concepts: {
-      c1: { id: 'c1', term: '甲概念', definition: 'a', createdAt: 1 },
-      c2: { id: 'c2', term: '乙概念', definition: 'b', createdAt: 2 },
-      c3: { id: 'c3', term: 'hello', definition: 'greeting', createdAt: 3 },
+      c1: { id: 'c1', term: '甲概念', definition: 'a', docPath: 'book.md', createdAt: 1 },
+      c2: { id: 'c2', term: '乙概念', definition: 'b', docPath: 'book.md', createdAt: 2 },
+      c3: { id: 'c3', term: 'hello', definition: 'greeting', docPath: 'book.md', createdAt: 3 },
     },
     docs: {
       fp1: {
@@ -153,6 +153,7 @@ globalThis.fetch = async (url, init = {}) => {
       term: body.term,
       definition: 'child definition',
       parentId: body.parentId || null,
+      docPath: body.docPath || 'book.md',
       createdAt: 4,
     }
     store.concepts[concept.id] = concept

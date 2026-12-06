@@ -169,3 +169,33 @@ test('round-trips translation stats, feedback and new prefs', async () => {
   assert.deepEqual(again.translationStats, store.translationStats)
   assert.deepEqual(again.translationFeedback, store.translationFeedback)
 })
+
+test('concepts remember the document they were explained in', async () => {
+  const cwd = await tmpWorkspace()
+  const raw = {
+    version: 2,
+    revision: 3,
+    prefs: {},
+    docs: {
+      fp1: { path: 'a\\b.md' },
+      fp2: { path: 'b.md' },
+    },
+    concepts: {
+      fromEvidence: { id: 'fromEvidence', term: '甲', evidence: { docKey: 'fp1' } },
+      fromOccurrence: { id: 'fromOccurrence', term: '乙', occurrences: [{ docKey: 'fp2', quote: '乙' }] },
+      explicit: { id: 'explicit', term: '丙', docPath: 'c.md', evidence: { docKey: 'fp2' } },
+      unknown: { id: 'unknown', term: '丁', evidence: { docKey: 'nope' } },
+      loose: { id: 'loose', term: '戊' },
+    },
+  }
+  await fs.mkdir(path.join(cwd, '.dsh-reader'), { recursive: true })
+  await fs.writeFile(storePath(cwd), JSON.stringify(raw))
+
+  const store = await readStore(cwd)
+  assert.equal(store.concepts.fromEvidence.docPath, 'a/b.md', 'derived from the evidence fingerprint')
+  assert.equal(store.concepts.fromOccurrence.docPath, 'b.md', 'derived from the first occurrence')
+  assert.equal(store.concepts.explicit.docPath, 'c.md', 'an explicit scope wins')
+  assert.equal(store.concepts.unknown.docPath, null, 'a deleted document leaves the card unassigned')
+  assert.equal(store.concepts.loose.docPath, null, 'no scope information stays unassigned')
+  assert.equal(store.concepts.fromEvidence.term, '甲', 'other fields survive normalization')
+})

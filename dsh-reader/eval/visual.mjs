@@ -185,6 +185,7 @@ async function buildFixtures() {
       c1: {
         id: 'c1',
         term: '线性一致性',
+        docPath: '示例-分布式系统阅读.md',
         definition: '所有副本在同一时刻看到同一份历史，像系统只有一个副本。\n\n**强一致**\n\n| 模型 | 特点 |\n| --- | --- |\n| 线性 | 实时 |\n\n$d_k$',
         intuition: '写下即被所有人看到，没有中间窗口。',
         context: '本书用它作为最强的一致性参考点。',
@@ -201,6 +202,7 @@ async function buildFixtures() {
       },
       pdfOnly: {
         id: 'pdfOnly',
+        docPath: '示例-分布式系统.pdf',
         term: 'PDF 专属概念',
         definition: '只出现在 PDF 里的概念。',
         occurrences: [{ docKey: pdfKey, page: 1, quote: 'PDF 专属概念' }],
@@ -210,6 +212,7 @@ async function buildFixtures() {
       },
       c2: {
         id: 'c2',
+        docPath: '示例-分布式系统阅读.md',
         term: 'CAP 定理',
         definition: '一致性、可用性、分区容忍三者不可兼得。',
         related: ['线性一致性'],
@@ -220,6 +223,21 @@ async function buildFixtures() {
         source: 'agent',
         createdAt: 2,
         updatedAt: 2,
+      },
+      // The same term explained inside the EPUB: a concept belongs to the
+      // document it was explained in, so the reading view marks it there only.
+      epubScope: {
+        id: 'epubScope',
+        docPath: '示例-分布式系统.epub',
+        term: '一致性',
+        definition: 'EPUB 这本书里对一致性的说法。',
+        aliases: [],
+        occurrences: [{ docKey: epubKey, chapter: 0, quote: '一致性', occurrence: 0 }],
+        qa: [],
+        status: 'ready',
+        source: 'agent',
+        createdAt: 5,
+        updatedAt: 5,
       },
     },
     docs: {
@@ -1505,10 +1523,15 @@ async function main() {
       doc: document.querySelector('[data-scope="doc"]').getAttribute('aria-pressed'),
       rows: document.querySelectorAll('[data-concept-id]').length,
       docCount: document.querySelector('[data-scope="doc"]').textContent,
-      allCount: document.querySelector('[data-scope="all"]').textContent,
+      orphan: Boolean(document.querySelector('[data-scope="orphan"]')),
+      crossBook: Boolean(document.querySelector('[data-concept-id="pdfOnly"]')),
     }))
     record('concept scope defaults to the current book', scope.doc === 'true', `${scope.rows} rows`)
-    record('current-book concepts are filtered', scope.rows === 2 && scope.allCount.includes('3'), `${scope.docCount} / ${scope.allCount}`)
+    record(
+      'the drawer lists only the open document',
+      scope.rows === 2 && !scope.orphan && !scope.crossBook && scope.docCount.includes('(2)'),
+      `${scope.docCount}`,
+    )
     const conceptsResizer = await page.$('.rd-drawer-resizer')
     const conceptsWidthBefore = await page.$eval('.rd-drawer', (node) => node.getBoundingClientRect().width)
     const conceptsResizerPoint = await page.$eval('.rd-drawer-resizer', (node) => {
