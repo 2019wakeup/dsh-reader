@@ -1523,14 +1523,15 @@ async function main() {
       doc: document.querySelector('[data-scope="doc"]').getAttribute('aria-pressed'),
       rows: document.querySelectorAll('[data-concept-id]').length,
       docCount: document.querySelector('[data-scope="doc"]').textContent,
+      title: document.querySelector('.rd-drawer-head span')?.textContent || '',
       orphan: Boolean(document.querySelector('[data-scope="orphan"]')),
       crossBook: Boolean(document.querySelector('[data-concept-id="pdfOnly"]')),
     }))
     record('concept scope defaults to the current book', scope.doc === 'true', `${scope.rows} rows`)
     record(
       'the drawer lists only the open document',
-      scope.rows === 2 && !scope.orphan && !scope.crossBook && scope.docCount.includes('(2)'),
-      `${scope.docCount}`,
+      scope.rows === 2 && !scope.orphan && !scope.crossBook && scope.docCount.includes('(2)') && scope.title.includes('· 2'),
+      `${scope.title} / ${scope.docCount}`,
     )
     const conceptsResizer = await page.$('.rd-drawer-resizer')
     const conceptsWidthBefore = await page.$eval('.rd-drawer', (node) => node.getBoundingClientRect().width)

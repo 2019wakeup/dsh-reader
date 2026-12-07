@@ -1223,8 +1223,19 @@ async function askRoute(ctx, req, res) {
     const concept = store.concepts[conceptId]
     if (!concept) throw httpError(400, 'unknown concept')
 
+    // “Related” is a hint from this card's definition, so only resolve it against
+    // cards of the same document. A same-named card in another book is a
+    // different meaning and would feed the follow-up prompt the wrong definition.
+    const scope = conceptDocPath(concept)
     const related = (Array.isArray(concept.related) ? concept.related : [])
-      .map((term) => Object.values(store.concepts).find((item) => item.term === term))
+      .map((term) =>
+        Object.values(store.concepts).find(
+          (item) =>
+            item.id !== concept.id &&
+            conceptDocPath(item) === scope &&
+            normalizeTerm(item.term) === normalizeTerm(term),
+        ),
+      )
       .filter(Boolean)
       .slice(0, 3)
     const model = pluginModel(store, ctx)
