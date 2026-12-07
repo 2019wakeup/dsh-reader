@@ -1257,9 +1257,7 @@ const ZH = {
   'label.sortRecent': '最近创建',
   'label.scopeDoc': '当前书',
   'label.scopeOrphan': '未归属',
-  'label.scopeEmptyOrphan': '没有未归属的概念；从工具栏解释、或原文档已从书架删除的卡片会出现在这里',
-  'label.scopeAll': '全部',
-  'label.scopeEmpty': '当前书还没有概念，切到「全部」查看其他书的概念。',
+  'label.scopeEmpty': '当前书还没有概念。在正文里划词解释，卡片会收进这里。',
   'label.sortAlpha': '按字母',
   'label.explainModel': '解释模型',
   'label.defaultModel': '跟随 DSH 默认',
@@ -1613,9 +1611,7 @@ const EN = {
   'label.sortRecent': 'Recent',
   'label.scopeDoc': 'This book',
   'label.scopeOrphan': 'Unassigned',
-  'label.scopeEmptyOrphan': 'No unassigned concepts; cards from toolbar explanations or deleted documents show up here',
-  'label.scopeAll': 'All',
-  'label.scopeEmpty': 'No concepts in this book yet; switch to All.',
+  'label.scopeEmpty': 'No concepts in this book yet. Select a term in the text and explain it to add one.',
   'label.sortAlpha': 'A–Z',
   'label.explainModel': 'Explanation model',
   'label.defaultModel': 'Follow DSH default',
@@ -9514,6 +9510,9 @@ function ReaderView(props) {
         paragraph: sentence,
         docTitle: doc ? doc.name : '',
         depth: 'full',
+        // Keep the card in the document it belongs to. Without this the host
+        // cannot find the scoped card and would create an unassigned duplicate.
+        docPath: concept.docPath || '',
       })
       if (result.store) mergeStore(result.store)
       flash(t('label.deepenDone'))
@@ -11806,7 +11805,6 @@ function ReaderView(props) {
       const orphans = unassignedConcepts(concepts)
       const effectiveScope = conceptScope === 'orphan' && orphans.length === 0 ? 'doc' : conceptScope || 'doc'
       const source = effectiveScope === 'orphan' ? orphans : scoped
-      const scopeLabel = effectiveScope === 'orphan' ? 'label.scopeOrphan' : 'label.scopeDoc'
       const list = source
         .filter((concept) => !query || (concept.term + ' ' + (concept.definition || '')).toLowerCase().includes(query.toLowerCase()))
         .sort((a, b) =>
@@ -11869,9 +11867,8 @@ function ReaderView(props) {
             : null,
         ),
         list.length === 0
-          ? h('div', { className: 'rd-empty' }, t(scopeLabel === 'label.scopeOrphan' ? 'label.scopeEmptyOrphan' : 'label.scopeEmpty'))
-          : list.length
-          ? list.map((concept) =>
+          ? h('div', { className: 'rd-empty' }, t(query ? 'label.noMatch' : 'label.scopeEmpty'))
+          : list.map((concept) =>
               h(
                 'div',
                 {
@@ -11978,18 +11975,6 @@ function ReaderView(props) {
                   : null,
               ),
             )
-          : h(
-              'div',
-              { className: 'rd-empty' },
-              h('div', null, query ? t('label.noMatch') : t('label.noConcepts')),
-              query
-                ? h(
-                    'button',
-                    { className: 'rd-btn', 'data-action': 'clear-filter', onClick: () => setQuery('') },
-                    t('action.clearFilter'),
-                  )
-                : null,
-            ),
       )
     }
     if (drawer === 'guide') {
@@ -12482,10 +12467,15 @@ function ReaderView(props) {
         openView: props.openView,
       })
     }
+    // The drawer no longer has an “all” view, so the title must count what the
+    // open tab actually lists instead of every book's cards.
+    const orphanCount = unassignedConcepts(concepts).length
     const titles = {
       toc: t('tab.toc'),
       anno: t('tab.anno'),
-      concepts: `${t('tab.concepts')} · ${concepts.length}`,
+      concepts: `${t('tab.concepts')} · ${
+        conceptScope === 'orphan' && orphanCount > 0 ? orphanCount : docConcepts.length
+      }`,
       guide: t('tab.guide'),
       translate: t('tab.translate'),
       chat: t('tab.chat'),

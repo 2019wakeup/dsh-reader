@@ -98,10 +98,25 @@ const ENTRIES = [
   { name: 'b.md', type: 'file', path: 'b.md' },
 ]
 
+let explainRequests = []
+
 globalThis.fetch = async (url, init = {}) => {
   const target = String(url)
   if (target.includes('/api/list')) return json({ cwd: '/w', dir: '.', entries: ENTRIES })
   if (target.includes('/api/models')) return json({ current: { provider: 'p', model: 'm' }, providers: [] })
+  if (target.includes('/api/explain')) {
+    const body = JSON.parse(init.body || '{}')
+    explainRequests.push(body)
+    const id = body.docPath === 'a.md' ? 'a' : 'b'
+    if (store.concepts[id]) {
+      store.concepts[id] = { ...store.concepts[id], depth: 'full', definition: '深入后的定义' }
+    }
+    revision += 1
+    return json({
+      concept: store.concepts[id],
+      store: JSON.parse(JSON.stringify({ ...store, revision })),
+    })
+  }
   if (target.includes('/api/store') && !target.includes('/api/mutate')) {
     revision += 1
     return json({ store: JSON.parse(JSON.stringify({ ...store, revision })) })
@@ -261,6 +276,8 @@ test('the concepts drawer only lists the open document', async (t) => {
   assert.deepEqual(drawerRows(container), ['a'], 'A book lists its own card only')
   const docButton = container.querySelector('[data-scope="doc"]')
   assert.ok(docButton && docButton.textContent.includes('(1)'), 'current document holds one card')
+  const title = container.querySelector('.rd-drawer-head span')?.textContent || ''
+  assert.equal(title.trim(), '概念 · 1', 'the title counts the open document, not every book')
   assert.equal(container.querySelector('[data-scope="orphan"]'), null, 'nothing to show as unassigned')
   await backToLibrary(container)
 
@@ -294,4 +311,33 @@ test('cards that belong to no document are listed in their own tab', async (t) =
   click(orphan)
   await tick(60)
   assert.deepEqual(drawerRows(container), ['loose'], 'the loose card is reachable from its own tab')
+  const title = container.querySelector('.rd-drawer-head span')?.textContent || ''
+  assert.equal(title.trim(), '概念 · 1', 'the title follows the unassigned tab')
+})
+
+test('deepening a card keeps it in its document instead of creating an unassigned copy', async (t) => {
+  explainRequests = []
+  resetStore({ a: { ...conceptA(), depth: 'quick', definition: '快速定义' } })
+  const container = await mountReader(t)
+  await openFile(container, 'a.md')
+
+  const term = await waitFor(() => container.querySelector('.rd-prose .rd-term'))
+  assert.ok(term, 'the scoped term is marked')
+  term.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }))
+  const card = await waitFor(() => container.querySelector('.rd-card'))
+  assert.ok(card, 'hovering a term opens its card')
+
+  const deepen = Array.from(card.querySelectorAll('button')).find((button) => button.textContent === '深入解释')
+  assert.ok(deepen, 'the quick card offers a deepen action')
+  click(deepen)
+  await waitFor(() => explainRequests.length > 0)
+  await tick(60)
+
+  assert.equal(explainRequests.length, 1, 'one deepen request')
+  assert.equal(explainRequests[0].docPath, 'a.md', 'the request carries the card document')
+  assert.equal(explainRequests[0].depth, 'full')
+  assert.equal(store.concepts.a.depth, 'full', 'the original card is upgraded')
+  assert.equal(store.concepts.a.definition, '深入后的定义')
+  assert.equal(store.concepts.orphan, undefined, 'no unassigned duplicate was created')
+  assert.match(container.querySelector('.rd-card').textContent, /深入后的定义/)
 })

@@ -704,6 +704,36 @@ test('ask gives the model the related concept definitions', async (t) => {
   assert.match(captured, /乙的定义/)
 })
 
+test('ask resolves related concepts only inside the card document', async (t) => {
+  let captured = ''
+  const llmReply = (options) => {
+    captured = options.messages[0].content[0].text
+    return '回答'
+  }
+  const { call } = await setup(t, { llmReply })
+  const mutate = (body) =>
+    call('/dsh-reader-live/api/mutate?sessionId=s1', { method: 'POST', body: JSON.stringify(body) })
+  await mutate({
+    op: 'concept/upsert',
+    concept: { id: 'c1', term: '甲', docPath: 'a.md', related: ['乙'] },
+  })
+  // The other book's 乙 is inserted first so the old global lookup would pick it.
+  await mutate({
+    op: 'concept/upsert',
+    concept: { id: 'other', term: '乙', docPath: 'b.md', definition: '乙书里的乙' },
+  })
+  await mutate({
+    op: 'concept/upsert',
+    concept: { id: 'same', term: '乙', docPath: 'a.md', definition: '甲书里的乙' },
+  })
+  await call('/dsh-reader-live/api/concept/ask?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ conceptId: 'c1', question: '甲乙关系？' }),
+  })
+  assert.match(captured, /甲书里的乙/)
+  assert.doesNotMatch(captured, /乙书里的乙/)
+})
+
 test('records outbound explain and ask requests for transparency', async (t) => {
   const { call } = await setup(t)
   await call('/dsh-reader-live/api/mutate?sessionId=s1', {
