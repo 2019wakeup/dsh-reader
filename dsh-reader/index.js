@@ -84,6 +84,32 @@ function normalizeTerm(term) {
   return String(term || '').trim().toLowerCase()
 }
 
+/**
+ * 概念只属于它被解释时的那份文档：同一个词在别的书里可能完全是另一回事。
+ * 用工作区相对路径定作用域（文件内容变了路径不变），`docKey` 只是内容指纹。
+ * @param {unknown} value
+ */
+function docPathOf(value) {
+  return typeof value === 'string' ? value.replace(/\\/g, '/').trim() : ''
+}
+
+function conceptDocPath(concept) {
+  return concept && typeof concept === 'object' ? docPathOf(concept.docPath) : ''
+}
+
+/**
+ * 解释请求的作用域：优先用客户端给的本文件路径，其次用 docKey 反查文档路径。
+ * @param {object} store
+ * @param {object} body
+ */
+function explainScope(store, body) {
+  const explicit = docPathOf(body && body.docPath)
+  if (explicit) return explicit
+  const key = body && typeof body.docKey === 'string' ? body.docKey : ''
+  const doc = key && store.docs ? store.docs[key] : null
+  return doc && typeof doc.path === 'string' ? docPathOf(doc.path) : ''
+}
+
 function normalizeOccurrence(store, input) {
   if (!input || typeof input !== 'object') throw httpError(400, 'invalid occurrence')
   const docKey = typeof input.docKey === 'string' ? input.docKey : ''
@@ -337,11 +363,14 @@ async function explainConcept(ctx, cwd, body) {
   const paragraph = String(body?.paragraph || '')
   const store = await readStore(cwd)
   const key = normalizeTerm(term)
-  const existing = Object.values(store.concepts).find((concept) => {
+  const scope = explainScope(store, body)
+  const hitInScope = (concept) => {
     if (!concept || typeof concept !== 'object') return false
+    if (conceptDocPath(concept) !== scope) return false
     if (normalizeTerm(concept.term) === key) return true
     return Array.isArray(concept.aliases) && concept.aliases.some((alias) => normalizeTerm(alias) === key)
-  })
+  }
+  const existing = Object.values(store.concepts).find(hitInScope)
   const model = pluginModel(store, ctx)
   const ancestors = ancestorChain(store.concepts, body?.parentId)
   const depth = body?.depth === 'full' ? 'full' : 'quick'
@@ -453,7 +482,7 @@ async function explainConcept(ctx, cwd, body) {
     : buildExplainPrompt({ term, sentence, paragraph, docTitle: body?.docTitle, ancestors })
   const quickEffort = quick ? await pickEffort(ctx, model.provider, model.model, 'low') : null
   // Single-flight: two readers explaining the same term share one model call.
-  const inflightKey = `${cwd}|${key}|${depth}`
+  const inflightKey = `${cwd}|${scope}|${key}|${depth}`
   let pending = inflightExplains.get(inflightKey)
   if (!pending) {
     pending = complete(ctx, {
@@ -484,6 +513,7 @@ async function explainConcept(ctx, cwd, body) {
       quote: String(body?.quote || '').slice(0, 300),
       sentence: String(body?.sentence || '').slice(0, 500),
     },
+    docPath: scope || null,
     depth,
     qa: [],
     status: 'ready',
@@ -499,7 +529,9 @@ async function explainConcept(ctx, cwd, body) {
       preview: term,
       chars: String(body?.sentence || '').length + String(body?.paragraph || '').length,
     })
-    const found = Object.values(current.concepts).find((item) => normalizeTerm(item.term) === key)
+    const found = Object.values(current.concepts).find(
+      (item) => conceptDocPath(item) === scope && normalizeTerm(item.term) === key,
+    )
     if (found) {
       if (body?.docKey) addOccurrence(current, found.id, body)
       return current
@@ -510,7 +542,9 @@ async function explainConcept(ctx, cwd, body) {
   })
   const finalConcept =
     stored.concepts[concept.id] ||
-    Object.values(stored.concepts).find((item) => normalizeTerm(item.term) === key) ||
+    Object.values(stored.concepts).find(
+      (item) => conceptDocPath(item) === scope && normalizeTerm(item.term) === key,
+    ) ||
     concept
   return { concept: finalConcept, route: depth, store: stored }
 }
@@ -645,7 +679,11 @@ function applyMutation(store, body) {
     if (!concept || typeof concept !== 'object' || typeof concept.id !== 'string' || typeof concept.term !== 'string') {
       throw httpError(400, 'invalid concept')
     }
-    store.concepts[concept.id] = { ...(store.concepts[concept.id] || {}), ...concept }
+    const previous = store.concepts[concept.id] || {}
+    // Editing a card must not move it to another document: only an explicit
+    // docPath on the payload changes the scope, otherwise keep the original.
+    const docPath = 'docPath' in concept ? docPathOf(concept.docPath) || null : previous.docPath || null
+    store.concepts[concept.id] = { ...previous, ...concept, docPath }
     return store
   }
   if (op === 'concept/delete') {
@@ -675,6 +713,13 @@ function applyMutation(store, body) {
     const source = store.concepts[fromId]
     const target = store.concepts[toId]
     if (!source || !target) throw httpError(400, 'unknown concept')
+    const sourcePath = conceptDocPath(source)
+    const targetPath = conceptDocPath(target)
+    // Merging two documents' cards would move one book's meaning into another;
+    // the reader has to explain the term in the second book instead.
+    if (sourcePath && targetPath && sourcePath !== targetPath) {
+      throw httpError(400, 'concepts of different documents cannot be merged')
+    }
     const unique = (list) => [...new Set(list.filter(Boolean))]
     target.aliases = unique([...(target.aliases || []), source.term, ...(source.aliases || [])]).filter(
       (alias) => alias !== target.term,
@@ -688,6 +733,7 @@ function applyMutation(store, body) {
     for (const item of [...(target.contexts || []), ...(source.contexts || [])]) contexts.set(item.docKey, item)
     target.contexts = [...contexts.values()].slice(-5)
     target.qa = [...(target.qa || []), ...(source.qa || [])].slice(-20)
+    if (!targetPath && sourcePath) target.docPath = sourcePath
     target.updatedAt = Date.now()
     delete store.concepts[fromId]
     return store

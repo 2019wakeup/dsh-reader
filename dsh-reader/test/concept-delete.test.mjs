@@ -49,6 +49,7 @@ function resetStore() {
       a: {
         id: 'a',
         term: '甲',
+        docPath: 'book.md',
         definition: '甲的说明',
         depth: 'full',
         source: 'agent',
@@ -60,6 +61,7 @@ function resetStore() {
       b: {
         id: 'b',
         term: '乙',
+        docPath: 'book.md',
         definition: '乙说的是甲',
         parentId: 'a',
         depth: 'full',

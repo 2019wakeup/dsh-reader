@@ -1256,6 +1256,8 @@ const ZH = {
   'label.match': '匹配',
   'label.sortRecent': '最近创建',
   'label.scopeDoc': '当前书',
+  'label.scopeOrphan': '未归属',
+  'label.scopeEmptyOrphan': '没有未归属的概念；从工具栏解释、或原文档已从书架删除的卡片会出现在这里',
   'label.scopeAll': '全部',
   'label.scopeEmpty': '当前书还没有概念，切到「全部」查看其他书的概念。',
   'label.sortAlpha': '按字母',
@@ -1610,6 +1612,8 @@ const EN = {
   'label.match': 'Match',
   'label.sortRecent': 'Recent',
   'label.scopeDoc': 'This book',
+  'label.scopeOrphan': 'Unassigned',
+  'label.scopeEmptyOrphan': 'No unassigned concepts; cards from toolbar explanations or deleted documents show up here',
   'label.scopeAll': 'All',
   'label.scopeEmpty': 'No concepts in this book yet; switch to All.',
   'label.sortAlpha': 'A–Z',
@@ -3788,14 +3792,33 @@ function conceptMatcher(concepts) {
   return { matcher: new RegExp(pattern, 'gi'), byTerm }
 }
 
-/** Concepts that were read/explained in one document. */
-function conceptsForDoc(concepts, docKey) {
-  if (!docKey) return []
-  return (concepts || []).filter(
-    (concept) =>
-      (concept.occurrences || []).some((occurrence) => occurrence.docKey === docKey) ||
-      (concept.evidence && concept.evidence.docKey === docKey),
-  )
+/**
+ * Concepts that belong to one document. A concept is scoped by the workspace
+ * relative path of the document it was explained in, because the same word can
+ * mean something different in another book; older stores only recorded the
+ * content fingerprint (`docKey`), which still identifies the document until the
+ * record is normalised.
+ * @param {Array<{docPath?: string, evidence?: {docKey?: string}, occurrences?: Array<{docKey?: string}>}>} concepts
+ * @param {string} docPath workspace-relative path of the open document
+ * @param {string} [docKey] content fingerprint of the open document (legacy records)
+ */
+function conceptsForDoc(concepts, docPath, docKey) {
+  const path = String(docPath || '').replace(/\\/g, '/')
+  const legacyKey = typeof docKey === 'string' ? docKey : ''
+  return (concepts || []).filter((concept) => {
+    if (!concept || typeof concept !== 'object') return false
+    if (typeof concept.docPath === 'string' && concept.docPath) return concept.docPath === path
+    if (!legacyKey) return false
+    return (
+      (concept.occurrences || []).some((occurrence) => occurrence && occurrence.docKey === legacyKey) ||
+      Boolean(concept.evidence && concept.evidence.docKey === legacyKey)
+    )
+  })
+}
+
+/** Concepts that could not be attached to a document (toolbar, deleted books). */
+function unassignedConcepts(concepts) {
+  return (concepts || []).filter((concept) => concept && typeof concept === 'object' && !concept.docPath)
 }
 
 /** Stable signature of the term set currently marked in the DOM. */
@@ -7776,6 +7799,12 @@ function ReaderView(props) {
 
   const docKey = doc ? doc.fingerprint || doc.path : null
   const concepts = React.useMemo(() => Object.values(store.concepts || {}), [store.concepts])
+  // Highlighting, hover cards and the drawer only see the cards of the open
+  // document: the same word may mean something different in another book.
+  const docConcepts = React.useMemo(
+    () => conceptsForDoc(concepts, doc ? doc.path : '', docKey || ''),
+    [concepts, doc, docKey],
+  )
   const sentLog = (store.debug && Array.isArray(store.debug.lastSent) ? store.debug.lastSent : []).slice(-10).reverse()
   const rawGuide = docKey ? store.docs?.[docKey]?.guide : null
   // Store merges clone the guide object on every position/annotation write.
@@ -8085,7 +8114,7 @@ function ReaderView(props) {
       return
     }
     const view = `${doc.path}:${doc.fingerprint || ''}:${chapter}`
-    const conceptSig = conceptSignature(concepts)
+    const conceptSig = conceptSignature(docConcepts)
     const annotationSig = annotationSignature(docAnnotations, chapter)
     const previous = marksState.current
     const force = previous.root !== root || previous.view !== view
@@ -8093,10 +8122,10 @@ function ReaderView(props) {
       setLostMarks(applyHighlights(root, docAnnotations, chapter))
     }
     if (force || previous.concepts !== conceptSig) {
-      markTerms(root, concepts)
+      markTerms(root, docConcepts)
     }
     marksState.current = { root, view, concepts: conceptSig, annotations: annotationSig }
-  }, [doc, chapter, docAnnotations, concepts, translationMode])
+  }, [doc, chapter, docAnnotations, docConcepts, translationMode])
 
   React.useEffect(() => {
     if (!doc) return
@@ -8912,6 +8941,7 @@ function ReaderView(props) {
         docTitle: doc ? doc.name : '',
         parentId: parentId || null,
         depth: 'quick',
+        docPath: doc ? doc.path : '',
         ...(inContent ? { docKey, chapter, page: pageNumber, quote: term, occurrence } : {}),
       })
       const concept = result.concept
@@ -11471,7 +11501,7 @@ function ReaderView(props) {
         page,
         zoom,
         annotations: docAnnotations,
-        concepts,
+        concepts: docConcepts,
         contentRef,
         spread: Boolean(prefs.pdfSpread),
       })
@@ -11772,9 +11802,11 @@ function ReaderView(props) {
         : h('div', { className: 'rd-empty' }, t('label.noAnnotations'))
     }
     if (drawer === 'concepts') {
-      const docConcepts = conceptsForDoc(concepts, docKey)
-      const effectiveScope = conceptScope || (docConcepts.length > 0 ? 'doc' : 'all')
-      const source = effectiveScope === 'doc' ? docConcepts : concepts
+      const scoped = conceptsForDoc(concepts, doc ? doc.path : '', docKey || '')
+      const orphans = unassignedConcepts(concepts)
+      const effectiveScope = conceptScope === 'orphan' && orphans.length === 0 ? 'doc' : conceptScope || 'doc'
+      const source = effectiveScope === 'orphan' ? orphans : scoped
+      const scopeLabel = effectiveScope === 'orphan' ? 'label.scopeOrphan' : 'label.scopeDoc'
       const list = source
         .filter((concept) => !query || (concept.term + ' ' + (concept.definition || '')).toLowerCase().includes(query.toLowerCase()))
         .sort((a, b) =>
@@ -11796,18 +11828,20 @@ function ReaderView(props) {
               'aria-pressed': effectiveScope === 'doc',
               onClick: () => setConceptScope('doc'),
             },
-            `${t('label.scopeDoc')} (${docConcepts.length})`,
+            `${t('label.scopeDoc')} (${scoped.length})`,
           ),
-          h(
-            'button',
-            {
-              className: 'rd-btn',
-              'data-scope': 'all',
-              'aria-pressed': effectiveScope === 'all',
-              onClick: () => setConceptScope('all'),
-            },
-            `${t('label.scopeAll')} (${concepts.length})`,
-          ),
+          orphans.length
+            ? h(
+                'button',
+                {
+                  className: 'rd-btn',
+                  'data-scope': 'orphan',
+                  'aria-pressed': effectiveScope === 'orphan',
+                  onClick: () => setConceptScope('orphan'),
+                },
+                `${t('label.scopeOrphan')} (${orphans.length})`,
+              )
+            : null,
         ),
         h(
           'select',
@@ -11834,8 +11868,8 @@ function ReaderView(props) {
             ? h('button', { className: 'rd-btn', 'data-action': 'clear-filter', onClick: () => setQuery('') }, '×')
             : null,
         ),
-        list.length === 0 && effectiveScope === 'doc'
-          ? h('div', { className: 'rd-empty' }, t('label.scopeEmpty'))
+        list.length === 0
+          ? h('div', { className: 'rd-empty' }, t(scopeLabel === 'label.scopeOrphan' ? 'label.scopeEmptyOrphan' : 'label.scopeEmpty'))
           : list.length
           ? list.map((concept) =>
               h(
@@ -12609,7 +12643,9 @@ function ReaderView(props) {
             { className: 'rd-select', value: mergeTarget, onChange: (event) => setMergeTarget(event.target.value) },
             h('option', { value: '' }, t('label.mergeTarget')),
             concepts
-              .filter((item) => item.id !== concept.id)
+              // A card belongs to one document, so only its own document (or the
+              // unassigned bucket) can receive a merge; the host enforces this too.
+              .filter((item) => item.id !== concept.id && (item.docPath || null) === (concept.docPath || null))
               .map((item) => h('option', { key: item.id, value: item.id }, item.term)),
           ),
           h(

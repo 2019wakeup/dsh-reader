@@ -20,6 +20,7 @@ test('a store survives export and import without loss', async () => {
   store.concepts.c1 = {
     id: 'c1',
     term: '线性一致性',
+    docPath: 'a.md',
     definition: 'D',
     occurrences: [{ docKey: 'fp1', chapter: 0, quote: '线性一致性', occurrence: 0 }],
     qa: [{ q: 'q', a: 'a', at: 1 }],

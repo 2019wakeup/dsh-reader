@@ -42,14 +42,33 @@ export function conceptMatcher(concepts) {
   return { matcher: new RegExp(pattern, 'gi'), byTerm }
 }
 
-/** Concepts that were read/explained in one document. */
-export function conceptsForDoc(concepts, docKey) {
-  if (!docKey) return []
-  return (concepts || []).filter(
-    (concept) =>
-      (concept.occurrences || []).some((occurrence) => occurrence.docKey === docKey) ||
-      (concept.evidence && concept.evidence.docKey === docKey),
-  )
+/**
+ * Concepts that belong to one document. A concept is scoped by the workspace
+ * relative path of the document it was explained in, because the same word can
+ * mean something different in another book; older stores only recorded the
+ * content fingerprint (`docKey`), which still identifies the document until the
+ * record is normalised.
+ * @param {Array<{docPath?: string, evidence?: {docKey?: string}, occurrences?: Array<{docKey?: string}>}>} concepts
+ * @param {string} docPath workspace-relative path of the open document
+ * @param {string} [docKey] content fingerprint of the open document (legacy records)
+ */
+export function conceptsForDoc(concepts, docPath, docKey) {
+  const path = String(docPath || '').replace(/\\/g, '/')
+  const legacyKey = typeof docKey === 'string' ? docKey : ''
+  return (concepts || []).filter((concept) => {
+    if (!concept || typeof concept !== 'object') return false
+    if (typeof concept.docPath === 'string' && concept.docPath) return concept.docPath === path
+    if (!legacyKey) return false
+    return (
+      (concept.occurrences || []).some((occurrence) => occurrence && occurrence.docKey === legacyKey) ||
+      Boolean(concept.evidence && concept.evidence.docKey === legacyKey)
+    )
+  })
+}
+
+/** Concepts that could not be attached to a document (toolbar, deleted books). */
+export function unassignedConcepts(concepts) {
+  return (concepts || []).filter((concept) => concept && typeof concept === 'object' && !concept.docPath)
 }
 
 /** Stable signature of the term set currently marked in the DOM. */

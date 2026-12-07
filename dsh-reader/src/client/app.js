@@ -451,6 +451,12 @@ export function ReaderView(props) {
 
   const docKey = doc ? doc.fingerprint || doc.path : null
   const concepts = React.useMemo(() => Object.values(store.concepts || {}), [store.concepts])
+  // Highlighting, hover cards and the drawer only see the cards of the open
+  // document: the same word may mean something different in another book.
+  const docConcepts = React.useMemo(
+    () => conceptsForDoc(concepts, doc ? doc.path : '', docKey || ''),
+    [concepts, doc, docKey],
+  )
   const sentLog = (store.debug && Array.isArray(store.debug.lastSent) ? store.debug.lastSent : []).slice(-10).reverse()
   const rawGuide = docKey ? store.docs?.[docKey]?.guide : null
   // Store merges clone the guide object on every position/annotation write.
@@ -760,7 +766,7 @@ export function ReaderView(props) {
       return
     }
     const view = `${doc.path}:${doc.fingerprint || ''}:${chapter}`
-    const conceptSig = conceptSignature(concepts)
+    const conceptSig = conceptSignature(docConcepts)
     const annotationSig = annotationSignature(docAnnotations, chapter)
     const previous = marksState.current
     const force = previous.root !== root || previous.view !== view
@@ -768,10 +774,10 @@ export function ReaderView(props) {
       setLostMarks(applyHighlights(root, docAnnotations, chapter))
     }
     if (force || previous.concepts !== conceptSig) {
-      markTerms(root, concepts)
+      markTerms(root, docConcepts)
     }
     marksState.current = { root, view, concepts: conceptSig, annotations: annotationSig }
-  }, [doc, chapter, docAnnotations, concepts, translationMode])
+  }, [doc, chapter, docAnnotations, docConcepts, translationMode])
 
   React.useEffect(() => {
     if (!doc) return
@@ -1587,6 +1593,7 @@ export function ReaderView(props) {
         docTitle: doc ? doc.name : '',
         parentId: parentId || null,
         depth: 'quick',
+        docPath: doc ? doc.path : '',
         ...(inContent ? { docKey, chapter, page: pageNumber, quote: term, occurrence } : {}),
       })
       const concept = result.concept
@@ -4146,7 +4153,7 @@ export function ReaderView(props) {
         page,
         zoom,
         annotations: docAnnotations,
-        concepts,
+        concepts: docConcepts,
         contentRef,
         spread: Boolean(prefs.pdfSpread),
       })
@@ -4447,9 +4454,11 @@ export function ReaderView(props) {
         : h('div', { className: 'rd-empty' }, t('label.noAnnotations'))
     }
     if (drawer === 'concepts') {
-      const docConcepts = conceptsForDoc(concepts, docKey)
-      const effectiveScope = conceptScope || (docConcepts.length > 0 ? 'doc' : 'all')
-      const source = effectiveScope === 'doc' ? docConcepts : concepts
+      const scoped = conceptsForDoc(concepts, doc ? doc.path : '', docKey || '')
+      const orphans = unassignedConcepts(concepts)
+      const effectiveScope = conceptScope === 'orphan' && orphans.length === 0 ? 'doc' : conceptScope || 'doc'
+      const source = effectiveScope === 'orphan' ? orphans : scoped
+      const scopeLabel = effectiveScope === 'orphan' ? 'label.scopeOrphan' : 'label.scopeDoc'
       const list = source
         .filter((concept) => !query || (concept.term + ' ' + (concept.definition || '')).toLowerCase().includes(query.toLowerCase()))
         .sort((a, b) =>
@@ -4471,18 +4480,20 @@ export function ReaderView(props) {
               'aria-pressed': effectiveScope === 'doc',
               onClick: () => setConceptScope('doc'),
             },
-            `${t('label.scopeDoc')} (${docConcepts.length})`,
+            `${t('label.scopeDoc')} (${scoped.length})`,
           ),
-          h(
-            'button',
-            {
-              className: 'rd-btn',
-              'data-scope': 'all',
-              'aria-pressed': effectiveScope === 'all',
-              onClick: () => setConceptScope('all'),
-            },
-            `${t('label.scopeAll')} (${concepts.length})`,
-          ),
+          orphans.length
+            ? h(
+                'button',
+                {
+                  className: 'rd-btn',
+                  'data-scope': 'orphan',
+                  'aria-pressed': effectiveScope === 'orphan',
+                  onClick: () => setConceptScope('orphan'),
+                },
+                `${t('label.scopeOrphan')} (${orphans.length})`,
+              )
+            : null,
         ),
         h(
           'select',
@@ -4509,8 +4520,8 @@ export function ReaderView(props) {
             ? h('button', { className: 'rd-btn', 'data-action': 'clear-filter', onClick: () => setQuery('') }, '×')
             : null,
         ),
-        list.length === 0 && effectiveScope === 'doc'
-          ? h('div', { className: 'rd-empty' }, t('label.scopeEmpty'))
+        list.length === 0
+          ? h('div', { className: 'rd-empty' }, t(scopeLabel === 'label.scopeOrphan' ? 'label.scopeEmptyOrphan' : 'label.scopeEmpty'))
           : list.length
           ? list.map((concept) =>
               h(
@@ -5284,7 +5295,9 @@ export function ReaderView(props) {
             { className: 'rd-select', value: mergeTarget, onChange: (event) => setMergeTarget(event.target.value) },
             h('option', { value: '' }, t('label.mergeTarget')),
             concepts
-              .filter((item) => item.id !== concept.id)
+              // A card belongs to one document, so only its own document (or the
+              // unassigned bucket) can receive a merge; the host enforces this too.
+              .filter((item) => item.id !== concept.id && (item.docPath || null) === (concept.docPath || null))
               .map((item) => h('option', { key: item.id, value: item.id }, item.term)),
           ),
           h(

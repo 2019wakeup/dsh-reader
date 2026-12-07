@@ -261,8 +261,36 @@ function normalizeTranslationFeedback(raw) {
     }))
 }
 
+/**
+ * 一个词只属于它被解释时的那份文档。同一个词在另一本书里往往是另一个意思，
+ * 因此概念不能只按词面去重。`docPath` 存工作区相对路径（文件改了内容路径不变），
+ * 而 `docKey` 是内容指纹，每次修改都会变，所以只能用来回溯归属。
+ */
+function normalizeConcepts(raw, docs) {
+  if (!isRecord(raw)) return {}
+  const pathFor = (docKey) => {
+    if (typeof docKey !== 'string' || !docKey) return ''
+    const doc = docs[docKey]
+    return doc && typeof doc.path === 'string' ? toPosix(doc.path) : ''
+  }
+  const concepts = {}
+  for (const [id, concept] of Object.entries(raw)) {
+    if (!isRecord(concept)) continue
+    const explicit = typeof concept.docPath === 'string' ? toPosix(concept.docPath) : ''
+    const evidence = pathFor(concept.evidence && concept.evidence.docKey)
+    const occurrence = Array.isArray(concept.occurrences)
+      ? concept.occurrences.map((item) => pathFor(item && item.docKey)).find(Boolean) || ''
+      : ''
+    // null 表示无法归属（从工具栏发起、或该文档已从书架删除），它们留在「未归属」里，
+    // 而不会出现在每一份文档的词库中。
+    concepts[id] = { ...concept, docPath: explicit || evidence || occurrence || null }
+  }
+  return concepts
+}
+
 function normalizeV2(raw) {
   const base = emptyStore()
+  const docs = normalizeDocs(raw.docs)
   return {
     version: 2,
     revision: Number.isFinite(raw.revision) ? raw.revision : 0,
@@ -270,8 +298,8 @@ function normalizeV2(raw) {
     glossary: normalizeGlossary(raw.glossary),
     translationStats: normalizeTranslationStats(raw.translationStats),
     translationFeedback: normalizeTranslationFeedback(raw.translationFeedback),
-    concepts: isRecord(raw.concepts) ? raw.concepts : base.concepts,
-    docs: normalizeDocs(raw.docs),
+    concepts: normalizeConcepts(raw.concepts, docs),
+    docs,
     reading: normalizeReading(raw.reading),
     debug: normalizeDebug(raw.debug),
   }
