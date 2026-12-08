@@ -397,6 +397,126 @@ function glossaryPromptLines(terms) {
 }
 
 
+const MAX_SELECTION = 2000
+const MAX_CONTEXT = 800
+
+/** Collapse PDF text-extraction whitespace into single spaces. */
+function normalizeSnippetText(value) {
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Split a page's text around the selected text so the model sees what the
+ * selection cut off. PDF selections often stop mid-formula or start mid-word;
+ * the caller passes the page text in reading order.
+ * @param {string} text - whole page (or paragraph) text.
+ * @param {string} selection - the selected text.
+ * @param {number} [radius] - characters of context per side.
+ * @returns {{before: string, after: string}} context, empty when not found.
+ */
+function snippetAround(text, selection, radius = 400) {
+  const page = normalizeSnippetText(text)
+  const needle = normalizeSnippetText(selection)
+  if (!page || !needle || page.length <= needle.length) return { before: '', after: '' }
+  const at = page.indexOf(needle)
+  if (at < 0) return { before: '', after: '' }
+  const span = Math.max(0, Math.floor(radius))
+  return {
+    before: page.slice(Math.max(0, at - span), at).trim(),
+    after: page.slice(at + needle.length, at + needle.length + span).trim(),
+  }
+}
+
+/**
+ * Build the one-shot formula transcription prompt.
+ *
+ * The system half keeps the reply to the formula body only (no delimiters or
+ * outer environments) and tells the model how to use the plugin-provided
+ * context when a PDF selection is incomplete. The user half carries the
+ * selection, its visual line and the text on both sides.
+ * @param {{text: string, line?: string, before?: string, after?: string, docTitle?: string}} input
+ * @returns {{system: string, user: string}}
+ */
+function buildExtractPrompt({ text, line = '', before = '', after = '', docTitle = '' }) {
+  const selection = normalizeSnippetText(text).slice(0, MAX_SELECTION)
+  const system = [
+    '你是学术论文的 LaTeX 公式转录器。',
+    '用户从 PDF 里划选了一段文字，选区可能不完整（只截到公式的一部分，或混入正文、行号、断词空格），同时给出它所在的整行、前后文和书名。',
+    '任务：把选区中的公式还原成一条可以直接粘贴的 LaTeX 数学表达式。',
+    '规则：',
+    '1. 只输出公式本体：不要 $、$$、\\( \\)、\\[ \\] 定界符，不要 equation / align / displaymath / gather 等外层环境，不要公式编号，不要 Markdown 代码块，不要任何解释或前后缀。',
+    '2. 矩阵、分段函数等公式内部需要的 matrix / cases / array 环境可以保留。',
+    '3. 保留原公式的符号、上下标、希腊字母、运算符、分式、根号、求和与积分上下限等结构，使用标准 LaTeX 命令。',
+    '4. 选区可能因 PDF 划选不全：结合整行和前后文补全缺失部分；只做忠实补全，不要发明原文没有的符号或公式。',
+    '5. 忽略 PDF 提取带来的多余空格、换行和断词，例如把断开的 "Effi cient" 还原成完整的单词或对应数学符号。',
+    '6. 选区包含多个公式时，输出最完整、最独立的那一个。',
+    '7. 选区不是公式时，输出最接近的 LaTeX 表达式，仍然不要解释。',
+  ].join('\n')
+  const user = [
+    `书名：${normalizeSnippetText(docTitle) || '未知'}`,
+    '选区（可能不完整）：',
+    selection,
+    '',
+    '选区所在整行（PDF 提取，可能夹带正文）：',
+    normalizeSnippetText(line).slice(0, MAX_CONTEXT) || '（无）',
+    '',
+    '选区前文：',
+    normalizeSnippetText(before).slice(0, MAX_CONTEXT) || '（无）',
+    '',
+    '选区后文：',
+    normalizeSnippetText(after).slice(0, MAX_CONTEXT) || '（无）',
+    '',
+    '请只输出 LaTeX 公式本体。',
+  ].join('\n')
+  return { system, user }
+}
+
+const FENCE = /^```(?:latex|tex|math)?\s*([\s\S]*?)```$/i
+const DOLLAR_BLOCK = /^\$\$([\s\S]*?)\$\$$/
+const DOLLAR_INLINE = /^\$([^$]*)\$$/
+const BRACKET_BLOCK = /^\\\[([\s\S]*?)\\\]$/
+const PAREN_INLINE = /^\\\(([\s\S]*?)\\\)$/
+const OUTER_ENV =
+  /^\\begin\{(equation|align|gather|displaymath|math|eqnarray)(\*?)\}([\s\S]*)\\end\{\1\2\}$/
+const PREFIX = /^(?:latex|公式|answer|输出)\s*[:：]\s*/i
+
+/**
+ * Reduce one model reply to the formula body the reader copies.
+ *
+ * Models sometimes wrap the expression in a fence, dollar signs or an outer
+ * equation environment even when told not to; strip those without touching
+ * environments that belong to the formula itself (matrix, cases, array).
+ * @param {string} reply - raw model text.
+ * @returns {string} the bare LaTeX body, or '' when nothing usable remains.
+ */
+function parseLatex(reply) {
+  let value = String(reply ?? '').trim()
+  if (!value) return ''
+  const fenced = FENCE.exec(value)
+  if (fenced) value = fenced[1].trim()
+  const dollarBlock = DOLLAR_BLOCK.exec(value)
+  if (dollarBlock) value = dollarBlock[1].trim()
+  const dollarInline = DOLLAR_INLINE.exec(value)
+  if (dollarInline) value = dollarInline[1].trim()
+  const bracket = BRACKET_BLOCK.exec(value)
+  if (bracket) value = bracket[1].trim()
+  const paren = PAREN_INLINE.exec(value)
+  if (paren) value = paren[1].trim()
+  const env = OUTER_ENV.exec(value)
+  if (env) value = env[3].trim()
+  value = value.replace(PREFIX, '').trim()
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith('“') && value.endsWith('”'))
+  ) {
+    value = value.slice(1, -1).trim()
+  }
+  return value
+}
+
+
 function uid() {
   return 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 }
@@ -1060,6 +1180,7 @@ const ZH = {
   'action.note': '笔记',
   'action.explain': '解释',
   'action.explainChild': '再解释',
+  'action.extract': '提取',
   'action.pin': '固定',
   'action.unpin': '解除固定',
   'tab.toc': '目录',
@@ -1069,6 +1190,10 @@ const ZH = {
   'label.loading': '加载中…',
   'label.saving': '保存中…',
   'label.thinking': '正在解释…',
+  'label.extractTitle': '公式 LaTeX',
+  'label.extracting': '正在提取公式…',
+  'label.extractEmpty': '选区为空',
+  'label.extractFailed': '公式提取失败',
   'label.page': '第',
   'label.pageUnit': '页',
   'label.of': '/',
@@ -1419,6 +1544,7 @@ const EN = {
   'action.note': 'Note',
   'action.explain': 'Explain',
   'action.explainChild': 'Explain this',
+  'action.extract': 'Extract',
   'action.pin': 'Pin',
   'action.unpin': 'Unpin',
   'tab.toc': 'Contents',
@@ -1428,6 +1554,10 @@ const EN = {
   'label.loading': 'Loading…',
   'label.saving': 'Saving…',
   'label.thinking': 'Explaining…',
+  'label.extractTitle': 'Formula LaTeX',
+  'label.extracting': 'Extracting formula…',
+  'label.extractEmpty': 'No selection',
+  'label.extractFailed': 'Formula extraction failed',
   'label.page': 'Page',
   'label.pageUnit': '',
   'label.of': 'of',
@@ -1775,6 +1905,8 @@ const BASE = '/dsh-reader-live'
 // The host aborts a stalled explanation at 90s; wait slightly longer so the
 // server's message wins, but never let the card spin forever.
 const EXPLAIN_TIMEOUT_MS = 100_000
+// The host bounds extraction at 60s; wait slightly longer so its message wins.
+const EXTRACT_TIMEOUT_MS = 70_000
 
 const timeoutText = () => (typeof t === 'function' ? t('label.timeout') : 'request timed out')
 
@@ -1979,6 +2111,17 @@ const api = {
         body: JSON.stringify(payload),
       },
       { timeoutMs: EXPLAIN_TIMEOUT_MS },
+    )
+  },
+  extract(sessionId, payload) {
+    return request(
+      `/api/extract?sessionId=${encodeURIComponent(sessionId || '')}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: EXTRACT_TIMEOUT_MS },
     )
   },
   // Exposed for tests: the timeout path is otherwise unreachable without a
@@ -2348,6 +2491,13 @@ const READER_CSS = `
 .rd-rich .katex-display{overflow-x:auto;overflow-y:hidden}
 .rd-rich .katex .katex-mathml,.rd-rich .katex-mathml{display:none!important}
 .rd-rich blockquote{margin:.45em 0;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
+
+.rd-extract{position:fixed;z-index:65;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.rd-extract-head{display:flex;align-items:center;gap:8px}
+.rd-extract-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.rd-extract-body{display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.5}
+.rd-extract-text{width:100%;min-height:84px;max-height:220px;resize:vertical;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:8px}
+.rd-extract .rd-actions{display:flex;justify-content:flex-end;gap:8px}
 
 `
 
@@ -7691,6 +7841,7 @@ function ReaderView(props) {
   const [cardSizes, setCardSizes] = React.useState({})
   const cardDragRef = React.useRef(null)
   const [noteDraft, setNoteDraft] = React.useState(null)
+  const [extract, setExtract] = React.useState(null)
   const [glossaryDraft, setGlossaryDraft] = React.useState({ term: '', translation: '', scope: 'global', caseSensitive: false, note: '' })
   const [glossaryEditId, setGlossaryEditId] = React.useState('')
   const [glossaryQuery, setGlossaryQuery] = React.useState('')
@@ -8891,6 +9042,100 @@ function ReaderView(props) {
     const sentence =
       at >= 0 ? paragraph.slice(Math.max(0, at - 80), at + term.length + 80) : paragraph.slice(0, 200)
     return { sentence: sentence.trim(), paragraph: paragraph.slice(0, 600).trim() }
+  }
+
+  // A PDF selection often stops mid-formula. Expand it with the visual line
+  // and the text on both sides before the model repairs the missing part.
+  const extractionContext = (range) => {
+    const text = range ? String(range.toString()) : ''
+    if (!range || !text.trim()) return { text, line: '', before: '', after: '' }
+    if (doc && doc.ext === '.pdf' && contentRef.current) {
+      const root = contentRef.current
+      const page =
+        root.classList && root.classList.contains('rd-pdf-page')
+          ? root
+          : root.closest
+            ? root.closest('.rd-pdf-page')
+            : null
+      if (page) {
+        const spans = [...page.querySelectorAll('.rd-text-layer span')]
+        const pageText = spans.map((span) => span.textContent || '').join(' ')
+        const { before, after } = snippetAround(pageText, text)
+        let line = ''
+        try {
+          const node = range.startContainer
+          const element = node.nodeType === 3 ? node.parentElement : node
+          const startSpan = element && element.closest ? element.closest('.rd-text-layer span') : null
+          if (startSpan) {
+            const base = startSpan.getBoundingClientRect()
+            line = spans
+              .filter((span) => {
+                const rect = span.getBoundingClientRect()
+                const overlap = Math.min(rect.bottom, base.bottom) - Math.max(rect.top, base.top)
+                return overlap > Math.min(rect.height, base.height) * 0.5
+              })
+              .map((span) => span.textContent || '')
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+          }
+        } catch {
+          line = ''
+        }
+        if (line || before || after) return { text, line, before, after }
+      }
+    }
+    const { sentence } = contextFor(range)
+    const needle = text.replace(/\s+/g, ' ').trim()
+    const flat = sentence.replace(/\s+/g, ' ')
+    const at = needle ? flat.indexOf(needle) : -1
+    return {
+      text,
+      line: sentence,
+      before: at > 0 ? flat.slice(Math.max(0, at - 300), at).trim() : '',
+      after: at >= 0 ? flat.slice(at + needle.length, at + needle.length + 300).trim() : '',
+    }
+  }
+
+  const runExtract = async (request, rect) => {
+    setExtract({ status: 'loading', rect, request })
+    try {
+      const result = await api.extract(sessionId, request)
+      const latex = String(result && result.latex ? result.latex : '').trim()
+      if (!latex) throw new Error(t('label.extractEmpty'))
+      setExtract({ status: 'ready', rect, request, latex })
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await copyText(latex)
+      }
+    } catch (error) {
+      setExtract({ status: 'error', rect, request, error: String(error && error.message ? error.message : error) })
+    }
+  }
+
+  const extractFormula = (range) => {
+    const context = extractionContext(range)
+    const text = String(context.text || '').trim()
+    setMenu(null)
+    setChildMenu(null)
+    if (!text) {
+      flash(t('label.extractEmpty'))
+      return
+    }
+    let pageNumber
+    try {
+      if (doc && doc.ext === '.pdf' && range) pageNumber = pdfPageFromRange(range)
+    } catch {
+      pageNumber = undefined
+    }
+    const request = {
+      text,
+      line: context.line,
+      before: context.before,
+      after: context.after,
+      docTitle: doc ? doc.name : '',
+      ...(Number.isFinite(pageNumber) ? { page: pageNumber } : {}),
+    }
+    void runExtract(request, range ? range.getBoundingClientRect() : null)
   }
 
   const createConcept = async (term, range, parentId) => {
@@ -13173,6 +13418,18 @@ function ReaderView(props) {
         : h(
             'button',
             {
+              key: 'extract',
+              className: 'rd-btn',
+              title: t('action.extract'),
+              onClick: () => extractFormula(menu.range),
+            },
+            t('action.extract'),
+          ),
+      inChat
+        ? null
+        : h(
+            'button',
+            {
               className: 'rd-btn',
               onClick: (event) => {
                 event.stopPropagation()
@@ -13218,6 +13475,75 @@ function ReaderView(props) {
         },
         '×',
       ),
+    )
+  }
+
+  const renderExtractPanel = () => {
+    if (!extract) return null
+    const bounds = rootBounds()
+    const width = Math.max(240, Math.min(440, bounds.right - bounds.left - 24))
+    const anchor = extract.rect || { left: bounds.left + 120, bottom: bounds.top + 160 }
+    const left = Math.max(bounds.left + 12, Math.min(bounds.right - width - 12, anchor.left))
+    const top = Math.max(bounds.top + 56, Math.min(bounds.bottom - 220, anchor.bottom + 8))
+    const retry = () => {
+      if (extract.request) void runExtract(extract.request, extract.rect)
+    }
+    return h(
+      'div',
+      { className: 'rd-extract', style: { left, top, width } },
+      h(
+        'div',
+        { className: 'rd-extract-head' },
+        h('span', { className: 'rd-extract-title' }, t('label.extractTitle')),
+        h('span', { className: 'rd-spacer' }),
+        h(
+          'button',
+          {
+            className: 'rd-btn ghost rd-icon-btn',
+            type: 'button',
+            'aria-label': t('action.close'),
+            title: t('action.close'),
+            onClick: () => setExtract(null),
+          },
+          '×',
+        ),
+      ),
+      extract.status === 'loading'
+        ? h('div', { className: 'rd-extract-body rd-muted' }, t('label.extracting'))
+        : extract.status === 'error'
+          ? h(
+              'div',
+              { className: 'rd-extract-body' },
+              h('div', { className: 'rd-error' }, `${t('label.extractFailed')}：${errorText(extract.error)}`),
+              h(
+                'div',
+                { className: 'rd-actions' },
+                h('button', { className: 'rd-btn', type: 'button', onClick: retry }, t('action.retry')),
+                h('button', { className: 'rd-btn ghost', type: 'button', onClick: () => setExtract(null) }, t('action.close')),
+              ),
+            )
+          : h(
+              React.Fragment,
+              null,
+              h('textarea', {
+                className: 'rd-extract-text',
+                readOnly: true,
+                value: extract.latex,
+                rows: 4,
+                spellCheck: false,
+                onFocus: (event) => event.target.select(),
+              }),
+              h(
+                'div',
+                { className: 'rd-actions' },
+                h(
+                  'button',
+                  { className: 'rd-btn', type: 'button', onClick: () => { void copyText(extract.latex) } },
+                  t('action.copy'),
+                ),
+                h('button', { className: 'rd-btn ghost', type: 'button', onClick: () => setExtract(null) }, t('action.close')),
+              ),
+            ),
     )
   }
 
@@ -13335,6 +13661,7 @@ function ReaderView(props) {
     renderEditor(),
     renderCards(),
     renderMenu(),
+    renderExtractPanel(),
     renderNote(),
     renderSearch(),
     renderSelectionTranslation(),

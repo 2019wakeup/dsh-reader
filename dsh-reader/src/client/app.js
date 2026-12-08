@@ -347,6 +347,7 @@ export function ReaderView(props) {
   const [cardSizes, setCardSizes] = React.useState({})
   const cardDragRef = React.useRef(null)
   const [noteDraft, setNoteDraft] = React.useState(null)
+  const [extract, setExtract] = React.useState(null)
   const [glossaryDraft, setGlossaryDraft] = React.useState({ term: '', translation: '', scope: 'global', caseSensitive: false, note: '' })
   const [glossaryEditId, setGlossaryEditId] = React.useState('')
   const [glossaryQuery, setGlossaryQuery] = React.useState('')
@@ -1547,6 +1548,100 @@ export function ReaderView(props) {
     const sentence =
       at >= 0 ? paragraph.slice(Math.max(0, at - 80), at + term.length + 80) : paragraph.slice(0, 200)
     return { sentence: sentence.trim(), paragraph: paragraph.slice(0, 600).trim() }
+  }
+
+  // A PDF selection often stops mid-formula. Expand it with the visual line
+  // and the text on both sides before the model repairs the missing part.
+  const extractionContext = (range) => {
+    const text = range ? String(range.toString()) : ''
+    if (!range || !text.trim()) return { text, line: '', before: '', after: '' }
+    if (doc && doc.ext === '.pdf' && contentRef.current) {
+      const root = contentRef.current
+      const page =
+        root.classList && root.classList.contains('rd-pdf-page')
+          ? root
+          : root.closest
+            ? root.closest('.rd-pdf-page')
+            : null
+      if (page) {
+        const spans = [...page.querySelectorAll('.rd-text-layer span')]
+        const pageText = spans.map((span) => span.textContent || '').join(' ')
+        const { before, after } = snippetAround(pageText, text)
+        let line = ''
+        try {
+          const node = range.startContainer
+          const element = node.nodeType === 3 ? node.parentElement : node
+          const startSpan = element && element.closest ? element.closest('.rd-text-layer span') : null
+          if (startSpan) {
+            const base = startSpan.getBoundingClientRect()
+            line = spans
+              .filter((span) => {
+                const rect = span.getBoundingClientRect()
+                const overlap = Math.min(rect.bottom, base.bottom) - Math.max(rect.top, base.top)
+                return overlap > Math.min(rect.height, base.height) * 0.5
+              })
+              .map((span) => span.textContent || '')
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+          }
+        } catch {
+          line = ''
+        }
+        if (line || before || after) return { text, line, before, after }
+      }
+    }
+    const { sentence } = contextFor(range)
+    const needle = text.replace(/\s+/g, ' ').trim()
+    const flat = sentence.replace(/\s+/g, ' ')
+    const at = needle ? flat.indexOf(needle) : -1
+    return {
+      text,
+      line: sentence,
+      before: at > 0 ? flat.slice(Math.max(0, at - 300), at).trim() : '',
+      after: at >= 0 ? flat.slice(at + needle.length, at + needle.length + 300).trim() : '',
+    }
+  }
+
+  const runExtract = async (request, rect) => {
+    setExtract({ status: 'loading', rect, request })
+    try {
+      const result = await api.extract(sessionId, request)
+      const latex = String(result && result.latex ? result.latex : '').trim()
+      if (!latex) throw new Error(t('label.extractEmpty'))
+      setExtract({ status: 'ready', rect, request, latex })
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await copyText(latex)
+      }
+    } catch (error) {
+      setExtract({ status: 'error', rect, request, error: String(error && error.message ? error.message : error) })
+    }
+  }
+
+  const extractFormula = (range) => {
+    const context = extractionContext(range)
+    const text = String(context.text || '').trim()
+    setMenu(null)
+    setChildMenu(null)
+    if (!text) {
+      flash(t('label.extractEmpty'))
+      return
+    }
+    let pageNumber
+    try {
+      if (doc && doc.ext === '.pdf' && range) pageNumber = pdfPageFromRange(range)
+    } catch {
+      pageNumber = undefined
+    }
+    const request = {
+      text,
+      line: context.line,
+      before: context.before,
+      after: context.after,
+      docTitle: doc ? doc.name : '',
+      ...(Number.isFinite(pageNumber) ? { page: pageNumber } : {}),
+    }
+    void runExtract(request, range ? range.getBoundingClientRect() : null)
   }
 
   const createConcept = async (term, range, parentId) => {
@@ -5829,6 +5924,18 @@ export function ReaderView(props) {
         : h(
             'button',
             {
+              key: 'extract',
+              className: 'rd-btn',
+              title: t('action.extract'),
+              onClick: () => extractFormula(menu.range),
+            },
+            t('action.extract'),
+          ),
+      inChat
+        ? null
+        : h(
+            'button',
+            {
               className: 'rd-btn',
               onClick: (event) => {
                 event.stopPropagation()
@@ -5874,6 +5981,75 @@ export function ReaderView(props) {
         },
         '×',
       ),
+    )
+  }
+
+  const renderExtractPanel = () => {
+    if (!extract) return null
+    const bounds = rootBounds()
+    const width = Math.max(240, Math.min(440, bounds.right - bounds.left - 24))
+    const anchor = extract.rect || { left: bounds.left + 120, bottom: bounds.top + 160 }
+    const left = Math.max(bounds.left + 12, Math.min(bounds.right - width - 12, anchor.left))
+    const top = Math.max(bounds.top + 56, Math.min(bounds.bottom - 220, anchor.bottom + 8))
+    const retry = () => {
+      if (extract.request) void runExtract(extract.request, extract.rect)
+    }
+    return h(
+      'div',
+      { className: 'rd-extract', style: { left, top, width } },
+      h(
+        'div',
+        { className: 'rd-extract-head' },
+        h('span', { className: 'rd-extract-title' }, t('label.extractTitle')),
+        h('span', { className: 'rd-spacer' }),
+        h(
+          'button',
+          {
+            className: 'rd-btn ghost rd-icon-btn',
+            type: 'button',
+            'aria-label': t('action.close'),
+            title: t('action.close'),
+            onClick: () => setExtract(null),
+          },
+          '×',
+        ),
+      ),
+      extract.status === 'loading'
+        ? h('div', { className: 'rd-extract-body rd-muted' }, t('label.extracting'))
+        : extract.status === 'error'
+          ? h(
+              'div',
+              { className: 'rd-extract-body' },
+              h('div', { className: 'rd-error' }, `${t('label.extractFailed')}：${errorText(extract.error)}`),
+              h(
+                'div',
+                { className: 'rd-actions' },
+                h('button', { className: 'rd-btn', type: 'button', onClick: retry }, t('action.retry')),
+                h('button', { className: 'rd-btn ghost', type: 'button', onClick: () => setExtract(null) }, t('action.close')),
+              ),
+            )
+          : h(
+              React.Fragment,
+              null,
+              h('textarea', {
+                className: 'rd-extract-text',
+                readOnly: true,
+                value: extract.latex,
+                rows: 4,
+                spellCheck: false,
+                onFocus: (event) => event.target.select(),
+              }),
+              h(
+                'div',
+                { className: 'rd-actions' },
+                h(
+                  'button',
+                  { className: 'rd-btn', type: 'button', onClick: () => { void copyText(extract.latex) } },
+                  t('action.copy'),
+                ),
+                h('button', { className: 'rd-btn ghost', type: 'button', onClick: () => setExtract(null) }, t('action.close')),
+              ),
+            ),
     )
   }
 
@@ -5991,6 +6167,7 @@ export function ReaderView(props) {
     renderEditor(),
     renderCards(),
     renderMenu(),
+    renderExtractPanel(),
     renderNote(),
     renderSearch(),
     renderSelectionTranslation(),

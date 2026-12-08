@@ -5,6 +5,8 @@ const BASE = '/dsh-reader-live'
 // The host aborts a stalled explanation at 90s; wait slightly longer so the
 // server's message wins, but never let the card spin forever.
 const EXPLAIN_TIMEOUT_MS = 100_000
+// The host bounds extraction at 60s; wait slightly longer so its message wins.
+const EXTRACT_TIMEOUT_MS = 70_000
 
 const timeoutText = () => (typeof t === 'function' ? t('label.timeout') : 'request timed out')
 
@@ -209,6 +211,17 @@ export const api = {
         body: JSON.stringify(payload),
       },
       { timeoutMs: EXPLAIN_TIMEOUT_MS },
+    )
+  },
+  extract(sessionId, payload) {
+    return request(
+      `/api/extract?sessionId=${encodeURIComponent(sessionId || '')}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: EXTRACT_TIMEOUT_MS },
     )
   },
   // Exposed for tests: the timeout path is otherwise unreachable without a

@@ -7,6 +7,7 @@ const files = [
   'lib/translate.js',
   'lib/translation-cache.js',
   'lib/glossary.js',
+  'lib/extract.js',
   'src/client/util.js',
   'src/client/motion.js',
   'src/client/attachments.js',
