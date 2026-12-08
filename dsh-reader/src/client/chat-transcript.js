@@ -4,7 +4,7 @@
  * The panel never keeps a second copy of the conversation: it projects the
  * platform `ChatSnapshot` into a flat list of rows with `buildTranscript`,
  * and every helper here is side-effect free so it can be unit tested without
- * React or a DOM. See docs/superpowers/specs/2026-11-23-reader-chat-panel-design.md §3.
+ * React or a DOM.
  */
 
 import { normalizeFileRef, normalizeImageRef } from './attachments.js'

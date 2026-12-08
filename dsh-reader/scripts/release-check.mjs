@@ -87,7 +87,9 @@ await check('export/import round-trip', async () => {
   const store = emptyStore()
   upsertDoc(store, { docKey: 'fp', path: 'a.md' })
   store.docs.fp.annotations = [{ id: 'a1', quote: 'x' }]
-  store.concepts.c1 = { id: 'c1', term: 'T', qa: [{ q: 'q', a: 'a', at: 1 }] }
+  // `docPath` is normalised onto every concept, so a lossless fixture must
+  // declare the document it belongs to.
+  store.concepts.c1 = { id: 'c1', term: 'T', docPath: 'a.md', qa: [{ q: 'q', a: 'a', at: 1 }] }
   await writeStore(source, store)
   const exported = JSON.parse(JSON.stringify({ version: 2, store: await readStore(source) }))
   await writeStore(target, exported.store)
@@ -125,8 +127,6 @@ await check('docs and metadata', async () => {
     'locale/en.json',
     'locale/zh.json',
     'icon.svg',
-    '../docs/PRD-v1.0-阅读工作台.md',
-    '../docs/1.0-开发手册.md',
   ]
   for (const relative of required) {
     if (!fs.existsSync(path.join(root, relative))) throw new Error(`missing ${relative}`)

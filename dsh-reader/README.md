@@ -12,7 +12,7 @@ PDF / EPUB / Word（.docx）/ Markdown / TXT 都在会话主区域打开；核�
 
 *选中一个词或短语，解释在原文旁边变成概念卡；需要工具或多轮推演时再交给原生对话。*
 
-动图由 [`demo/`](demo/) 里的 Remotion 工程渲染，镜头与分镜见 [`demo/CAMERA.md`](demo/CAMERA.md)；划词解释、对话、长文档导读三条动线见[仓库首页](https://github.com/2019wakeup/dsh-reader)。
+动图由维护者的 Remotion 工程渲染，渲染工程不入库；划词解释、对话、长文档导读三条动线见[仓库首页](https://github.com/2019wakeup/dsh-reader)。
 
 工作区自带三份试读素材：`示例-分布式系统阅读.md`、`示例-分布式系统.epub`、`示例-分布式系统.pdf`。
 
@@ -131,7 +131,6 @@ node eval/motion.mjs            # 动效 eval（无头 Chrome，16 项）
 node eval/layout-host.mjs       # 宿主布局探针（6 项）
 node scripts/build-client.mjs   # 由 src/client/*.js 生成 client.js
 node scripts/release-check.mjs  # 发布门禁（13 项）
-(cd demo && npm run render)     # 重新生成 README 演示 GIF（Remotion，见 demo/README.md）
 ```
 
 贡献与发布流程见公开仓库的 `CONTRIBUTING.md` 与 `docs/RELEASING.md`。

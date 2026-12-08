@@ -3,7 +3,6 @@
  *
  * Pure functions only: they turn the reader's own state into the small payload
  * the host needs for quotes and for the `reader_context` / `reader_read` tools.
- * See docs/superpowers/specs/2026-11-23-reader-chat-panel-design.md §4 and §6.
  */
 
 function toPercent(value) {

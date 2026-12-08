@@ -172,4 +172,4 @@ dsh plugin --profile web add ./dsh-reader
 
 ---
 
-*README 里的动图由 [dsh-reader/demo/](dsh-reader/demo/) 里的 Remotion 工程渲染。*
+*README 里的动图由维护者的 Remotion 工程渲染，渲染工程不入库。*

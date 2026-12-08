@@ -6,7 +6,9 @@ node_modules/
 eval/*.json
 dsh-reader/eval/*.json
 dsh-reader/plugin-market.json
-dsh-reader/demo/out/
+# Local Remotion/promo workspace; the demo project is not published.
+dsh-reader/demo/
+dsh-reader/docs/PROMO-*.md
 
 示例-Word文档.docx
 

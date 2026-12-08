@@ -6086,7 +6086,7 @@ function decodeText(bytes) {
  * The panel never keeps a second copy of the conversation: it projects the
  * platform `ChatSnapshot` into a flat list of rows with `buildTranscript`,
  * and every helper here is side-effect free so it can be unit tested without
- * React or a DOM. See docs/superpowers/specs/2026-11-23-reader-chat-panel-design.md §3.
+ * React or a DOM.
  */
 
 
@@ -6557,7 +6557,6 @@ function chatMessageCount(chat) {
  * This is a module-level component on purpose: it owns the `useChat` /
  * `useInput` / `useSession` subscriptions so a streaming token re-renders the
  * panel only, never `ReaderView` (which covers the whole book).
- * See docs/superpowers/specs/2026-11-23-reader-chat-panel-design.md §3.2.
  */
 
 const el = React.createElement
@@ -7236,7 +7235,6 @@ function startGuideJob(key, runner) {
  *
  * Pure functions only: they turn the reader's own state into the small payload
  * the host needs for quotes and for the `reader_context` / `reader_read` tools.
- * See docs/superpowers/specs/2026-11-23-reader-chat-panel-design.md §4 and §6.
  */
 
 function toPercent(value) {

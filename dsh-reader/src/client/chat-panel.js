@@ -12,7 +12,6 @@ import { ensureKatex, hasMath, loadedKatex, renderMathInHtml } from './math.js'
  * This is a module-level component on purpose: it owns the `useChat` /
  * `useInput` / `useSession` subscriptions so a streaming token re-renders the
  * panel only, never `ReaderView` (which covers the whole book).
- * See docs/superpowers/specs/2026-11-23-reader-chat-panel-design.md §3.2.
  */
 
 const el = React.createElement
