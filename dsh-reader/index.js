@@ -19,6 +19,7 @@ import {
 } from './lib/translate.js'
 import { docFingerprint } from './lib/fingerprint.js'
 import { buildExplainPrompt, buildQuickExplainPrompt, parseExplanation, buildContextPrompt, parseContextNote, buildAskPrompt } from './lib/explain.js'
+import { buildExtractPrompt, parseLatex } from './lib/extract.js'
 import { sectionHash, buildSectionPrompt, buildOverviewPrompt, buildPartPrompt, parseSectionReply, parseOverviewReply, parsePartReply } from './lib/guide.js'
 import {
   buildReaderContextPayload,
@@ -273,6 +274,18 @@ const DEFAULT_EXPLAIN_TIMEOUT_MS = 90_000
 function explainTimeoutMs() {
   const configured = Number(process.env[EXPLAIN_TIMEOUT_ENV])
   return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_EXPLAIN_TIMEOUT_MS
+}
+
+/**
+ * Formula extraction is a one-shot transcription; give it a tighter deadline
+ * than an explanation so a stalled provider fails the small panel quickly.
+ */
+const EXTRACT_TIMEOUT_ENV = 'DSH_READER_EXTRACT_TIMEOUT_MS'
+const DEFAULT_EXTRACT_TIMEOUT_MS = 60_000
+
+function extractTimeoutMs() {
+  const configured = Number(process.env[EXTRACT_TIMEOUT_ENV])
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_EXTRACT_TIMEOUT_MS
 }
 
 async function effortsFor(ctx, provider, model) {
@@ -931,6 +944,56 @@ async function explainRoute(ctx, req, res) {
     send(res, 200, await explainConcept(ctx, cwd, body))
   } catch (error) {
     await recordExplainFailure(cwd, body, error)
+    handleRouteError(res, error)
+  }
+}
+
+/**
+ * Transcribe one PDF selection into a bare LaTeX formula.
+ *
+ * The client expands the selection with the page text around it, because PDF
+ * selections regularly stop mid-formula; the prompt then lets the model
+ * complete the missing part from that context. Reasoning stays off: this is a
+ * transcription, not a derivation.
+ */
+async function extractRoute(ctx, req, res) {
+  try {
+    const url = new URL(req.url, 'http://local')
+    const cwd = await workspaceFor(ctx, url.searchParams.get('sessionId'))
+    const body = await readBody(req)
+    const text = String(body?.text || '').trim()
+    if (!text) throw httpError(400, 'text required')
+    if (text.length > 2000) throw httpError(400, 'selection too long')
+    const line = String(body?.line || '').slice(0, 800)
+    const before = String(body?.before || '').slice(0, 800)
+    const after = String(body?.after || '').slice(0, 800)
+    const docTitle = String(body?.docTitle || '').slice(0, 200)
+    const store = await readStore(cwd)
+    const model = pluginModel(store, ctx)
+    const effort = await pickEffort(ctx, model.provider, model.model, 'off')
+    const prompt = buildExtractPrompt({ text, line, before, after, docTitle })
+    const reply = await complete(ctx, {
+      system: prompt.system,
+      user: prompt.user,
+      maxTokens: 800,
+      temperature: 0,
+      timeoutMs: extractTimeoutMs(),
+      provider: model.provider,
+      model: model.model,
+      ...(effort ? { reasoningEffort: effort } : {}),
+    })
+    const latex = parseLatex(reply)
+    if (!latex) throw httpError(502, 'empty formula')
+    try {
+      await mutateStore(cwd, (current) => {
+        recordSent(current, { kind: 'extract', preview: text.slice(0, 60), chars: text.length })
+        return current
+      })
+    } catch {
+      // Diagnostics must never mask a usable transcription.
+    }
+    send(res, 200, { latex, effort: effort || null })
+  } catch (error) {
     handleRouteError(res, error)
   }
 }
@@ -1870,6 +1933,7 @@ export function apply(ctx) {
   add({ kind: 'exact', path: `${ROOT}/api/store`, handler: (req, res) => storeRoute(ctx, req, res) })
   add({ kind: 'exact', path: `${ROOT}/api/mutate`, handler: (req, res) => mutateRoute(ctx, req, res) })
   add({ kind: 'exact', path: `${ROOT}/api/explain`, handler: (req, res) => explainRoute(ctx, req, res) })
+  add({ kind: 'exact', path: `${ROOT}/api/extract`, handler: (req, res) => extractRoute(ctx, req, res) })
   add({ kind: 'exact', path: `${ROOT}/api/guide`, handler: (req, res) => guideRoute(ctx, req, res) })
   add({ kind: 'exact', path: `${ROOT}/api/concept/ask`, handler: (req, res) => askRoute(ctx, req, res) })
   add({ kind: 'exact', path: `${ROOT}/api/export`, handler: (req, res) => exportRoute(ctx, req, res) })

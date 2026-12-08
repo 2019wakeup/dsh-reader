@@ -37,7 +37,7 @@ function makeCtx(
     agentDefaultModel: { currentSelection: () => ({ provider: 'p', model: 'm' }) },
     llm: {
       async resolveModelInfo(provider, model) {
-        return { reasoning: { efforts: [{ id: 'max' }, { id: 'medium' }, { id: 'low' }] }, provider, model }
+        return { reasoning: { efforts: [{ id: 'off' }, { id: 'max' }, { id: 'medium' }, { id: 'low' }] }, provider, model }
       },
       async listProviders() {
         return [{ id: 'p', name: 'Provider P' }, { id: 'p2', name: 'Provider P2' }]
@@ -131,7 +131,7 @@ test('registers reads as resources and writes as handlers', async (t) => {
       `exact resource for ${name}`,
     )
   }
-  for (const name of ['store', 'explain']) {
+  for (const name of ['store', 'explain', 'extract']) {
     assert.ok(
       routes.some((route) => route.kind === 'exact' && route.path === `/dsh-reader-live/api/${name}` && typeof route.handler === 'function'),
       `exact handler for ${name}`,
@@ -462,6 +462,37 @@ test('prefs/set rejects values outside the allowed range', async (t) => {
   const res = await call('/dsh-reader-live/api/mutate?sessionId=s1', {
     method: 'POST',
     body: JSON.stringify({ op: 'prefs/set', prefs: { fontSize: 99 } }),
+  })
+  assert.equal(res.status, 400)
+})
+
+test('extract turns the selection into bare LaTeX with reasoning off', async (t) => {
+  const { call, ctx } = await setup(t, { llmText: '```latex\n\\frac{a}{b}\n```' })
+  const res = await call('/dsh-reader-live/api/extract?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({
+      text: 'a/b',
+      line: 'x = a/b + c',
+      before: 'where',
+      after: 'is defined',
+      docTitle: 'Paper',
+    }),
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.latex, '\\frac{a}{b}')
+  assert.equal(body.effort, 'off')
+  assert.equal(ctx.lastStream.reasoningEffort, 'off')
+  assert.match(ctx.lastStream.system, /公式转录器/)
+  assert.match(ctx.lastStream.messages[0].content[0].text, /a\/b/)
+  assert.match(ctx.lastStream.messages[0].content[0].text, /x = a\/b \+ c/)
+})
+
+test('extract rejects an empty selection', async (t) => {
+  const { call } = await setup(t)
+  const res = await call('/dsh-reader-live/api/extract?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ text: '   ' }),
   })
   assert.equal(res.status, 400)
 })

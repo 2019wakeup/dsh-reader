@@ -360,4 +360,11 @@ export const READER_CSS = `
 .rd-rich .katex .katex-mathml,.rd-rich .katex-mathml{display:none!important}
 .rd-rich blockquote{margin:.45em 0;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
 
+.rd-extract{position:fixed;z-index:65;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.rd-extract-head{display:flex;align-items:center;gap:8px}
+.rd-extract-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.rd-extract-body{display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.5}
+.rd-extract-text{width:100%;min-height:84px;max-height:220px;resize:vertical;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:8px}
+.rd-extract .rd-actions{display:flex;justify-content:flex-end;gap:8px}
+
 `
