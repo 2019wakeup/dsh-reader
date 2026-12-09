@@ -139,6 +139,16 @@ test('registers reads as resources and writes as handlers', async (t) => {
   }
 })
 
+test('serves plugin assets with the mime types browsers require', async (t) => {
+  const { call } = await setup(t)
+  const css = await call('/dsh-reader-live/assets/katex/katex.min.css')
+  assert.equal(css.status, 200)
+  assert.match(css.headers.get('content-type'), /^text\/css/)
+  const font = await call('/dsh-reader-live/assets/katex/fonts/KaTeX_Main-Regular.woff2')
+  assert.equal(font.status, 200)
+  assert.match(font.headers.get('content-type'), /^font\/woff2/)
+})
+
 test('lists directory entries for the session workspace', async (t) => {
   const { call } = await setup(t)
   const res = await call('/dsh-reader-live/api/list?sessionId=s1&dir=.')

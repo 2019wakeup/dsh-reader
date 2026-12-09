@@ -27,8 +27,12 @@ test('escapes raw html', () => {
   assert.match(markdownRender('<script>alert(1)</script>'), /&lt;script&gt;/)
 })
 
-test('renders a fenced code block escaped', () => {
-  assert.match(markdownRender('```js\nconst a = 1 < 2\n```'), /<pre><code[^>]*>const a = 1 &lt; 2/)
+test('renders a fenced code block escaped and highlighted', () => {
+  const html = markdownRender('```js\nconst a = 1 < 2\n```')
+  assert.match(html, /<pre><code class="language-js">/)
+  assert.match(html, /rd-tk-key">const</)
+  assert.match(html, /&lt; /)
+  assert.doesNotMatch(html, /< 2/)
 })
 
 test('drops javascript links but keeps the label', () => {
@@ -87,7 +91,9 @@ test('renders setext headings', () => {
 })
 
 test('renders tilde fences with a language', () => {
-  assert.match(markdownRender('~~~js\nconst a = 1\n~~~'), /<pre><code class="language-js">const a = 1<\/code><\/pre>/)
+  const html = markdownRender('~~~js\nconst a = 1\n~~~')
+  assert.match(html, /<pre><code class="language-js">/)
+  assert.match(html, /rd-tk-key">const</)
 })
 
 test('respects an ordered list start', () => {
@@ -106,4 +112,34 @@ test('escapes html inside blockquotes and tables', () => {
 
 test('renders an image with a title', () => {
   assert.match(markdownRender('![a](https://x.test/a.png "标题")'), /title="标题"/)
+})
+
+
+test('protects TeX from emphasis and escaping rules', () => {
+  assert.equal(markdownRender('$a_1 + b_1$'), '<p>$a_1 + b_1$</p>')
+  const product = markdownRender('$x*y*z$')
+  assert.match(product, /\$x\*y\*z\$/)
+  assert.doesNotMatch(product, /<em>/)
+  assert.match(markdownRender('`$a_1$`'), /<code>\$a_1\$<\/code>/)
+  assert.equal(markdownRender('\\$5'), '<p>$5</p>')
+  assert.equal(markdownRender('括号 \\(a_1+b_1\\) 结束'), '<p>括号 \\(a_1+b_1\\) 结束</p>')
+  assert.equal(markdownRender('前 \\[x_1\\] 后'), '<p>前 \\(x_1\\) 后</p>')
+})
+
+test('renders display formulas as their own blocks', () => {
+  assert.match(markdownRender('$$E=mc^2$$'), /<div class="rd-math-block">\$\$E=mc\^2\$\$<\/div>/)
+  const block = markdownRender('$$\n\\frac{a}{b}\n$$')
+  assert.match(block, /<div class="rd-math-block">\$\$/)
+  assert.match(block, /\\frac\{a\}\{b\}/)
+})
+
+test('renders raw begin/end math environments as display formulas', () => {
+  const html = markdownRender('\\begin{align}\na &= b\n\\end{align}')
+  assert.match(html, /<div class="rd-math-block">/)
+  assert.match(html, /\\begin\{align\}/)
+  assert.match(html, /\\end\{align\}/)
+})
+
+test('display delimiters inside a paragraph stay inline', () => {
+  assert.equal(markdownRender('前 $$x_1$$ 后'), '<p>前 \\(x_1\\) 后</p>')
 })

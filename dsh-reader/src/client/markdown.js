@@ -1,3 +1,6 @@
+import { highlightCode } from './highlight.js'
+import { mathParts } from './math.js'
+
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 
 export function escapeHtml(value) {
@@ -73,8 +76,15 @@ function renderInline(source, options = {}) {
   const stash = (html) => `\u0000${tokens.push(html) - 1}\u0000`
   let value = String(source ?? '')
 
+  // Bracket math has to be stashed before the backslash-escape pass, otherwise
+  // `\(a+b\)` would turn into a literal `(a+b)`. Dollar math is stashed later,
+  // after links, so a URL containing `$` is never mistaken for a formula.
+  value = value.replace(/\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g, (match, paren, bracket) =>
+    stash(escapeHtml(bracket === undefined ? match : `\\(${bracket}\\)`)),
+  )
+
   const escaped = []
-  value = value.replace(/\\([\\`*{}\[\]()#+.!_>~|-])/g, (match, ch) => `\u0001${escaped.push(ch) - 1}\u0001`)
+  value = value.replace(/\\([\\`*{}\[\]()#+.!_>~|$-])/g, (match, ch) => `\u0001${escaped.push(ch) - 1}\u0001`)
 
   value = value.replace(/(`+)([\s\S]*?)\1/g, (match, fence, body) => {
     let content = body
@@ -97,6 +107,22 @@ function renderInline(source, options = {}) {
   })
 
   value = value.replace(/<((?:https?|mailto):[^>\s]+)>/gi, (match, url) => stash(`<a href="${escapeHtml(url)}" rel="noopener noreferrer" target="_blank">${text(url)}</a>`))
+
+  // Stash TeX before the emphasis pass so `_`, `*` and `\` inside a formula
+  // survive; the KaTeX pass rewrites the restored `$...$` text later.
+  const math = mathParts(value)
+  if (math.some((part) => part.tex !== undefined)) {
+    value = math
+      .map((part) => {
+        if (part.tex === undefined) return part.text
+        // Display delimiters that survive into a paragraph are inline by
+        // definition (standalone lines are handled as blocks above); keeping
+        // them display-sized would split the surrounding sentence.
+        if (part.display) return stash(escapeHtml(`\\(${part.raw.slice(2, -2)}\\)`))
+        return stash(escapeHtml(part.raw))
+      })
+      .join('')
+  }
 
   value = text(value)
 
@@ -274,6 +300,59 @@ function fenceInfo(line) {
   return match ? { marker: match[1], char: match[1][0], length: match[1].length, lang: match[2].trim() } : null
 }
 
+const MATH_ENVS = new Set([
+  'equation', 'equation*', 'align', 'align*', 'aligned', 'alignedat', 'gather', 'gather*',
+  'multline', 'multline*', 'split', 'cases', 'array', 'matrix', 'pmatrix', 'bmatrix',
+  'vmatrix', 'Vmatrix', 'eqnarray', 'eqnarray*',
+])
+
+/**
+ * A standalone display formula: `$$ ... $$`, `\\[ ... \\]`, or a raw
+ * `\\begin{equation}...\\end{equation}` block. Multi-line formulas are joined
+ * into one math node; anything without a closing delimiter stays a paragraph.
+ */
+function mathBlockAt(lines, index) {
+  const trimmed = lines[index].trim()
+  if (!trimmed) return null
+
+  const sameLine = (open, close) => {
+    const body = trimmed.slice(open.length)
+    const stop = body.indexOf(close)
+    if (stop < 0) return null
+    return trimmed.slice(0, open.length + stop + close.length)
+  }
+
+  if (trimmed.startsWith('$$')) {
+    const single = sameLine('$$', '$$')
+    if (single) return { raw: single, next: index + 1 }
+    let end = index + 1
+    while (end < lines.length && !lines[end].includes('$$')) end += 1
+    if (end >= lines.length) return null
+    return { raw: [lines[index], ...lines.slice(index + 1, end + 1)].join('\n'), next: end + 1 }
+  }
+
+  if (trimmed.startsWith('\\[')) {
+    const single = sameLine('\\[', '\\]')
+    if (single) return { raw: single, next: index + 1 }
+    let end = index + 1
+    while (end < lines.length && !lines[end].includes('\\]')) end += 1
+    if (end >= lines.length) return null
+    return { raw: [lines[index], ...lines.slice(index + 1, end + 1)].join('\n'), next: end + 1 }
+  }
+
+  const begin = trimmed.match(/^\\begin\{([^}]+)\}/)
+  if (begin && MATH_ENVS.has(begin[1])) {
+    const env = begin[1]
+    let end = index
+    while (end < lines.length && !lines[end].includes(`\\end{${env}}`)) end += 1
+    if (end >= lines.length) return null
+    const body = [lines[index], ...lines.slice(index + 1, end + 1)].join('\n')
+    return { raw: `$$\n${body}\n$$`, next: end + 1 }
+  }
+
+  return null
+}
+
 function isBlockStarter(lines, index) {
   const line = lines[index]
   if (!line.trim()) return false
@@ -283,6 +362,7 @@ function isBlockStarter(lines, index) {
     /^>\s?/.test(line) ||
     /^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(line) ||
     Boolean(listInfo(line)) ||
+    Boolean(mathBlockAt(lines, index)) ||
     isTableStart(lines, index)
   )
 }
@@ -307,8 +387,16 @@ function renderBlocks(lines, options = {}) {
         index += 1
       }
       index += 1
-      const cls = info.lang ? ` class="language-${escapeHtml(info.lang.split(/\s+/)[0])}"` : ''
-      out.push(`<pre><code${cls}>${escapeHtml(body.join('\n'))}</code></pre>`)
+      const lang = info.lang ? info.lang.split(/\s+/)[0] : ''
+      const cls = lang ? ` class="language-${escapeHtml(lang)}"` : ''
+      out.push(`<pre><code${cls}>${highlightCode(body.join('\n'), lang)}</code></pre>`)
+      continue
+    }
+
+    const mathBlock = mathBlockAt(lines, index)
+    if (mathBlock) {
+      out.push(`<div class="rd-math-block">${escapeHtml(mathBlock.raw)}</div>`)
+      index = mathBlock.next
       continue
     }
 

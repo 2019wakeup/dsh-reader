@@ -2133,6 +2133,7 @@ const api = {
 const READER_CSS = `
 .rd-root,.rd-root *,.rd-hover-zone *,.rd-note-mask *{box-sizing:border-box}
 .rd-root{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif}
+.rd-root{--rd-tk-key:#7c3aed;--rd-tk-str:#0f7b4f;--rd-tk-num:#b45309;--rd-tk-fn:#2563eb;--rd-tk-type:#b91c1c;--rd-tk-lit:#0e7490;--rd-tk-tag:#2563eb;--rd-tk-attr:#b45309;--rd-tk-meta:#7c3aed;--rd-tk-add:#0f7b4f;--rd-tk-del:#b91c1c}
 .rd-toolbar{display:flex;align-items:center;gap:8px;height:44px;flex:0 0 auto;padding:0 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}
 .rd-icon-btn{width:30px;min-width:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .rd-icon-btn svg{display:block;width:18px;height:18px;flex:0 0 auto}
@@ -2174,6 +2175,25 @@ const READER_CSS = `
 .rd-prose pre{margin:1em 0;padding:14px 16px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);overflow:auto;font-size:.86em;line-height:1.6}
 .rd-prose code{font-family:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",Consolas,monospace;font-size:.9em;background:var(--dsw-alias-bg-layer-2);padding:1px 5px;border-radius:5px}
 .rd-prose pre code{background:transparent;padding:0;border-radius:0}
+.rd-prose .rd-math-inline{display:inline-block;max-width:100%;vertical-align:-.15em}
+.rd-prose .rd-math-block{display:block;overflow-x:auto;overflow-y:hidden;margin:.9em 0;padding:1px 0}
+.rd-prose .katex{font-size:1.02em}
+.rd-prose .katex-display{margin:.45em 0}
+.rd-prose .katex .katex-mathml,.rd-prose .katex-mathml{display:none!important}
+.rd-tk-com{color:var(--dsw-alias-label-secondary);font-style:italic}
+.rd-tk-key{color:color-mix(in srgb,var(--rd-tk-key) 78%,var(--dsw-alias-label-primary))}
+.rd-tk-str{color:color-mix(in srgb,var(--rd-tk-str) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-num{color:color-mix(in srgb,var(--rd-tk-num) 84%,var(--dsw-alias-label-primary))}
+.rd-tk-fn{color:color-mix(in srgb,var(--rd-tk-fn) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-type{color:color-mix(in srgb,var(--rd-tk-type) 78%,var(--dsw-alias-label-primary))}
+.rd-tk-lit{color:color-mix(in srgb,var(--rd-tk-lit) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-tag{color:color-mix(in srgb,var(--rd-tk-tag) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-attr{color:color-mix(in srgb,var(--rd-tk-attr) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-meta{color:color-mix(in srgb,var(--rd-tk-meta) 78%,var(--dsw-alias-label-primary));font-weight:600}
+.rd-tk-add{color:color-mix(in srgb,var(--rd-tk-add) 86%,var(--dsw-alias-label-primary))}
+.rd-tk-del{color:color-mix(in srgb,var(--rd-tk-del) 84%,var(--dsw-alias-label-primary))}
+.rd-prose .rd-tk-com{font-size:.98em}
+.rd-chat-md .rd-tk-com,.rd-rich .rd-tk-com{font-style:italic}
 .rd-prose ul,.rd-prose ol{margin:.8em 0;padding-left:1.4em}
 .rd-prose li{margin:.3em 0}
 .rd-prose hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:2em 0}
@@ -2568,6 +2588,634 @@ function sanitizeHtml(html, resolve) {
 }
 
 
+const KATEX_JS = '/dsh-reader-live/assets/katex/katex.min.js'
+const KATEX_CSS = '/dsh-reader-live/assets/katex/katex.min.css'
+const KATEX_CSS_BASE = '/dsh-reader-live/assets/katex/'
+
+let katexInstance = null
+let katexPromise = null
+let katexCssPromise = null
+
+/**
+ * Load the KaTeX stylesheet. Hosts have served plugin assets with the wrong
+ * MIME type (`application/octet-stream`), and browsers then refuse to apply a
+ * `<link rel="stylesheet">`. Fetching the text and inlining it also keeps the
+ * formula rendering independent of that host detail; relative font URLs are
+ * rewritten because the stylesheet no longer has a base URL.
+ */
+function ensureKatexCss() {
+  if (katexCssPromise) return katexCssPromise
+  if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.reject(new Error('katex unavailable'))
+  if (document.querySelector('style[data-reader-katex]')) return Promise.resolve()
+  katexCssPromise = fetch(KATEX_CSS)
+    .then((response) => {
+      if (!response.ok) throw new Error('katex css failed')
+      return response.text()
+    })
+    .then((css) => {
+      const style = document.createElement('style')
+      style.dataset.readerKatex = '1'
+      style.textContent = String(css).replace(
+        /url\((['"]?)(fonts\/[^)'"]+)\1\)/g,
+        (match, quote, file) => `url("${KATEX_CSS_BASE}${file}")`,
+      )
+      document.head.appendChild(style)
+    })
+    .catch((error) => {
+      // A host that does serve text/css can still use the plain link path.
+      if (!document.querySelector('link[data-reader-katex]')) {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = KATEX_CSS
+        link.dataset.readerKatex = '1'
+        document.head.appendChild(link)
+      }
+      katexCssPromise = null
+      throw error
+    })
+  return katexCssPromise
+}
+
+/** The loaded KaTeX instance, or null before the first formula is rendered. */
+function loadedKatex() {
+  return katexInstance
+}
+
+/** Inline TeX keeps its delimiters tight; this rejects prices like `$5 和 $6`. */
+function isInlineMath(tex) {
+  return Boolean(tex) && !/^\s/.test(tex) && !/\s$/.test(tex) && !/^\d+(?:[.,]\d+)?$/.test(tex)
+}
+
+/** True when the text contains inline or block TeX delimiters. */
+function hasMath(text) {
+  return mathParts(String(text || '')).some((part) => part.tex)
+}
+
+/**
+ * Load KaTeX once, on demand. The CSS is injected first so the fonts resolve
+ * relative to the stylesheet (`assets/katex/fonts/*.woff2`).
+ * @returns {Promise<object>} window.katex
+ */
+function ensureKatex() {
+  if (katexInstance) return Promise.resolve(katexInstance)
+  if (katexPromise) return katexPromise
+  if (typeof document === 'undefined') return Promise.reject(new Error('katex unavailable'))
+  katexPromise = Promise.all([
+    ensureKatexCss().catch(() => {}),
+    new Promise((resolve, reject) => {
+      if (window.katex) {
+        katexInstance = window.katex
+        resolve(katexInstance)
+        return
+      }
+      const script = document.createElement('script')
+      script.src = KATEX_JS
+      script.async = true
+      script.dataset.readerKatex = '1'
+      script.onload = () => {
+        if (window.katex) {
+          katexInstance = window.katex
+          resolve(katexInstance)
+        } else {
+          reject(new Error('katex unavailable'))
+        }
+      }
+      script.onerror = () => reject(new Error('katex failed to load'))
+      document.head.appendChild(script)
+    }),
+  ]).then(([, instance]) => instance).catch((error) => {
+    katexPromise = null
+    throw error
+  })
+  return katexPromise
+}
+
+/** Split text into plain runs and TeX runs (with their original delimiters). */
+function mathParts(text) {
+  const pattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g
+  const parts = []
+  let last = 0
+  let match
+  while ((match = pattern.exec(text)) !== null) {
+    const display = match[1] !== undefined || match[2] !== undefined
+    const tex = match[1] ?? match[2] ?? match[3] ?? match[4] ?? ''
+    if (!tex.trim() || (!display && !isInlineMath(tex))) {
+      last = match.index + match[0].length
+      continue
+    }
+    if (match.index > last) parts.push({ text: text.slice(last, match.index) })
+    parts.push({ tex, display, raw: match[0] })
+    last = match.index + match[0].length
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) })
+  return parts
+}
+
+/**
+ * Replace TeX delimiters in a sanitized HTML string with KaTeX markup.
+ * Code and pre nodes are left untouched.
+ * @param {string} html sanitized HTML
+ * @param {object} [katex] window.katex (defaults to the loaded instance)
+ */
+function renderMathInHtml(html, katex = katexInstance) {
+  if (!katex || typeof document === 'undefined') return String(html || '')
+  const container = document.createElement('div')
+  container.innerHTML = String(html || '')
+  const walker = document.createTreeWalker(container, 4)
+  const nodes = []
+  while (walker.nextNode()) nodes.push(walker.currentNode)
+  for (const node of nodes) {
+    const parent = node.parentElement
+    if (!parent || parent.closest('pre, code, .katex, math')) continue
+    const parts = mathParts(node.nodeValue || '')
+    if (!parts.some((part) => part.tex)) continue
+    const fragment = document.createDocumentFragment()
+    for (const part of parts) {
+      if (part.tex) {
+        const span = document.createElement('span')
+        span.className = part.display ? 'rd-math-block' : 'rd-math-inline'
+        try {
+          span.innerHTML = katex.renderToString(part.tex, {
+            displayMode: part.display,
+            throwOnError: false,
+            strict: 'ignore',
+          })
+        } catch {
+          span.textContent = part.tex
+        }
+        fragment.appendChild(span)
+      } else if (part.text) {
+        fragment.appendChild(document.createTextNode(part.text))
+      }
+    }
+    parent.replaceChild(fragment, node)
+  }
+  return container.innerHTML
+}
+
+
+/**
+ * Dependency-free syntax highlighting for fenced code blocks.
+ *
+ * The reader ships as one concatenated browser bundle, so pulling a
+ * highlighter runtime would mean vendoring another ~100KB asset and loading it
+ * on demand. Reading code blocks only need a stable, readable color pass, so
+ * this module keeps a small tokenizer and a table of language hints instead.
+ *
+ * Every branch escapes the source itself; the only markup added is
+ * `<span class="rd-tk-*">`, which the sanitizer keeps out of untrusted HTML.
+ */
+
+const HL_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+
+function hlEscape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => HL_ESCAPES[ch])
+}
+
+function hlSpan(kind, value) {
+  return `<span class="rd-tk-${kind}">${hlEscape(value)}</span>`
+}
+
+const WORDS = (value) => new Set(String(value || '').split(/\s+/).filter(Boolean))
+
+const C_KEYWORDS = WORDS(
+  'abstract as async await break case catch class const continue debugger default defer delete do else enum export extends false final finally fn for from function get goto if impl implements import in instanceof interface is let loop match mod move mut namespace new of package private protected pub public readonly ref return self set static struct super switch this throw trait true try type typeof unsafe use var void where while with yield',
+)
+const C_TYPES = WORDS(
+  'any bigint bool boolean byte char complex double dynamic error float int long number object rune short signed size_t string symbol uint unsigned unknown usize',
+)
+const C_LITERALS = WORDS('true false null undefined None nil None Some Ok Err iota')
+
+const PY_KEYWORDS = WORDS(
+  'and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield',
+)
+const PY_TYPES = WORDS('bool bytes dict float frozenset int list object set str tuple type')
+const PY_LITERALS = WORDS('None True False self cls NotImplemented Ellipsis')
+
+const SH_KEYWORDS = WORDS(
+  'alias break case continue do done elif else esac eval exec exit export fi for function if in local printf read readonly return select set shift source then time trap typeset unset until wait while echo cd pwd test',
+)
+const GO_KEYWORDS = WORDS(
+  'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var',
+)
+const GO_TYPES = WORDS('bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr uintptr')
+const GO_LITERALS = WORDS('true false nil iota')
+
+const RS_KEYWORDS = WORDS(
+  'as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return self static struct super trait type unsafe use where while',
+)
+const RS_TYPES = WORDS('bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize')
+const RS_LITERALS = WORDS('true false None Some Ok Err')
+
+const RB_KEYWORDS = WORDS(
+  'alias and begin break case class def defined do else elsif end ensure for if in module next not or redo rescue retry return self super then true undef unless until when while yield',
+)
+const RB_LITERALS = WORDS('true false nil')
+
+const PHP_KEYWORDS = WORDS(
+  'abstract and array as break callable case catch class clone const continue declare default do echo else elseif empty enddeclare endfor endforeach endif endswitch endwhile eval exit extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset list match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use var while xor yield',
+)
+
+const SQL_KEYWORDS = WORDS(
+  'all alter and as asc avg between by case count create default delete desc distinct drop else end exists foreign from group having in index inner insert into is join key left like limit max min not null offset on or order outer primary references right select set sum table then union unique update values view when where with',
+)
+
+const HL_LANGUAGES = {
+  js: { line: ['//'], block: [['/*', '*/']], quotes: [['"', false], ["'", false], ['`', true]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class extends new'), vars: true },
+  ts: { line: ['//'], block: [['/*', '*/']], quotes: [['"', false], ["'", false], ['`', true]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class extends new interface implements'), vars: true },
+  py: { line: ['#'], block: [], quotes: [['"""', true], ["'''", true], ['"', false], ["'", false]], keywords: PY_KEYWORDS, types: PY_TYPES, literals: PY_LITERALS, decorators: true },
+  sh: { line: ['#'], block: [], quotes: [['"', true], ["'", false]], keywords: SH_KEYWORDS, literals: C_LITERALS, vars: true },
+  go: { line: ['//'], block: [['/*', '*/']], quotes: [['`', true], ['"', false], ["'", false]], keywords: GO_KEYWORDS, types: GO_TYPES, literals: GO_LITERALS },
+  rs: { line: ['//'], block: [['/*', '*/']], quotes: [['"', false], ["'", false]], keywords: RS_KEYWORDS, types: RS_TYPES, literals: RS_LITERALS, classAfter: WORDS('struct enum trait') },
+  rb: { line: ['#'], block: [], quotes: [['"', true], ["'", false]], keywords: RB_KEYWORDS, literals: RB_LITERALS, vars: true },
+  php: { line: ['//', '#'], block: [['/*', '*/']], quotes: [['"', true], ["'", false]], keywords: PHP_KEYWORDS, literals: C_LITERALS, vars: true },
+  c: { line: ['//'], block: [['/*', '*/']], quotes: [['"', false], ["'", false]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class struct enum union namespace new') },
+  java: { line: ['//'], block: [['/*', '*/']], quotes: [['"', true], ["'", false]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class interface enum extends implements new') },
+  cs: { line: ['//'], block: [['/*', '*/']], quotes: [['"', true], ["'", false]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class interface enum record struct new namespace') },
+  kt: { line: ['//'], block: [['/*', '*/']], quotes: [['"""', true], ['"', false], ["'", false]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class interface object enum new') },
+  swift: { line: ['//'], block: [['/*', '*/']], quotes: [['"""', true], ['"', false]], keywords: C_KEYWORDS, types: C_TYPES, literals: C_LITERALS, classAfter: WORDS('class struct enum protocol extension new') },
+  sql: { line: ['--'], block: [['/*', '*/']], quotes: [["'", true], ['"', false]], keywords: SQL_KEYWORDS, literals: C_LITERALS, ci: true },
+  json: { line: [], block: [], quotes: [['"', true]], keywords: WORDS(''), literals: WORDS('true false null'), keyColon: true },
+  yaml: { line: ['#'], block: [], quotes: [['"', false], ["'", false]], keywords: WORDS(''), literals: WORDS('true false null yes no on off'), keyColon: true },
+  toml: { line: ['#'], block: [], quotes: [['"""', true], ["'''", true], ['"', false], ["'", false]], keywords: WORDS(''), literals: WORDS('true false'), keyColon: true },
+  ini: { line: [';', '#'], block: [], quotes: [['"', false], ["'", false]], keywords: WORDS(''), literals: WORDS('true false'), keyColon: true },
+  docker: { line: ['#'], block: [], quotes: [['"', true], ["'", false]], keywords: WORDS('from run cmd entrypoint copy add env expose volume workdir user arg label onbuild shell healthcheck maintainer'), literals: WORDS(''), vars: true },
+  make: { line: ['#'], block: [], quotes: [['"', false], ["'", false]], keywords: WORDS('ifeq ifneq ifdef ifndef else endif include define endef export override'), literals: WORDS(''), vars: true },
+}
+
+const HL_ALIASES = new Map(
+  Object.entries({
+    javascript: 'js',
+    jsx: 'js',
+    mjs: 'js',
+    cjs: 'js',
+    node: 'js',
+    typescript: 'ts',
+    tsx: 'ts',
+    python: 'py',
+    python3: 'py',
+    py3: 'py',
+    bash: 'sh',
+    zsh: 'sh',
+    shell: 'sh',
+    console: 'sh',
+    'shell-session': 'sh',
+    sh: 'sh',
+    golang: 'go',
+    rust: 'rs',
+    ruby: 'rb',
+    csharp: 'cs',
+    'c#': 'cs',
+    kotlin: 'kt',
+    'c++': 'c',
+    cpp: 'c',
+    cxx: 'c',
+    cc: 'c',
+    h: 'c',
+    hpp: 'c',
+    objc: 'c',
+    objectivec: 'c',
+    postgres: 'sql',
+    postgresql: 'sql',
+    mysql: 'sql',
+    sqlite: 'sql',
+    yml: 'yaml',
+    jsonc: 'json',
+    json5: 'json',
+    dockerfile: 'docker',
+    makefile: 'make',
+    mk: 'make',
+    htm: 'markup',
+    html: 'markup',
+    xml: 'markup',
+    svg: 'markup',
+    xhtml: 'markup',
+    vue: 'markup',
+    svelte: 'markup',
+    css: 'css',
+    scss: 'css',
+    less: 'css',
+    diff: 'diff',
+    patch: 'diff',
+  }),
+)
+
+function hlConfig(language) {
+  const key = String(language || '').toLowerCase().trim()
+  if (!key) return null
+  const id = HL_ALIASES.get(key) || key
+  if (id === 'markup') return { kind: 'markup' }
+  if (id === 'css') return { kind: 'css' }
+  if (id === 'diff') return { kind: 'diff' }
+  if (id === 'markdown' || id === 'md' || id === 'mdx' || id === 'text' || id === 'txt' || id === 'plaintext') return null
+  const config = HL_LANGUAGES[id]
+  return config ? { ...config, kind: 'code' } : null
+}
+
+const HL_NUMBER = /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?)/
+const HL_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*/
+const HL_SPACE = /^\s+/
+
+function hlLineStart(code, index) {
+  let cursor = index - 1
+  while (cursor >= 0) {
+    if (code[cursor] === '\n') return true
+    if (code[cursor] !== ' ' && code[cursor] !== '\t') return false
+    cursor -= 1
+  }
+  return true
+}
+
+function hlReadString(code, index, quote, multiline) {
+  let cursor = index + quote.length
+  while (cursor < code.length) {
+    const ch = code[cursor]
+    if (ch === '\\') {
+      cursor += 2
+      continue
+    }
+    if (code.startsWith(quote, cursor)) return cursor + quote.length
+    if (!multiline && ch === '\n') return cursor
+    cursor += 1
+  }
+  return code.length
+}
+
+function hlNextNonSpace(code, index) {
+  let cursor = index
+  while (cursor < code.length && (code[cursor] === ' ' || code[cursor] === '\t')) cursor += 1
+  return code[cursor] || ''
+}
+
+function hlClassify(word, config, code, end) {
+  const lower = word.toLowerCase()
+  if (config.literals && (config.literals.has(word) || config.literals.has(lower))) return 'lit'
+  if (config.keywords && (config.keywords.has(word) || config.keywords.has(lower))) return 'key'
+  if (config.types && (config.types.has(word) || config.types.has(lower))) return 'type'
+  if (config.classAfter && config.lastWord && config.classAfter.has(config.lastWord.toLowerCase())) return 'type'
+  if (hlNextNonSpace(code, end) === '(') return 'fn'
+  return ''
+}
+
+function hlScanGeneric(code, config) {
+  const out = []
+  let index = 0
+  let lastWord = ''
+  while (index < code.length) {
+    const rest = code.slice(index)
+    const space = rest.match(HL_SPACE)
+    if (space) {
+      out.push(space[0])
+      index += space[0].length
+      continue
+    }
+
+    const ch = code[index]
+
+    // Line comments. `#` must start a word so `${#arr}` and `a#b` stay code.
+    const lineMarker = (config.line || []).find(
+      (marker) => code.startsWith(marker, index) && (marker[0] !== '#' || hlLineStart(code, index) || /\s/.test(code[index - 1] || '')),
+    )
+    if (lineMarker) {
+      const stop = code.indexOf('\n', index)
+      const end = stop < 0 ? code.length : stop
+      out.push(hlSpan('com', code.slice(index, end)))
+      index = end
+      continue
+    }
+
+    const blockMarker = (config.block || []).find(([open]) => code.startsWith(open, index))
+    if (blockMarker) {
+      const stop = code.indexOf(blockMarker[1], index + blockMarker[0].length)
+      const end = stop < 0 ? code.length : stop + blockMarker[1].length
+      out.push(hlSpan('com', code.slice(index, end)))
+      index = end
+      continue
+    }
+
+    const quote = (config.quotes || []).find(([mark]) => code.startsWith(mark, index))
+    if (quote) {
+      const end = hlReadString(code, index, quote[0], quote[1])
+      const body = code.slice(index, end)
+      const isKey = config.keyColon && /^\s*:/.test(code.slice(end)) && body.length > 1
+      out.push(hlSpan(isKey ? 'attr' : 'str', body))
+      index = end
+      continue
+    }
+
+    if (config.decorators && ch === '@') {
+      const match = rest.match(/^@[A-Za-z_][A-Za-z0-9_.]*/)
+      if (match) {
+        out.push(hlSpan('attr', match[0]))
+        index += match[0].length
+        continue
+      }
+    }
+
+    if (config.vars && ch === '$') {
+      const match = rest.match(/^\$\{[^}\n]*\}|^\$[A-Za-z_][A-Za-z0-9_]*|^\$[0-9@#?*!$-]/)
+      if (match) {
+        out.push(hlSpan('type', match[0]))
+        index += match[0].length
+        continue
+      }
+    }
+
+    if (/[0-9]/.test(ch)) {
+      const number = rest.match(HL_NUMBER)
+      if (number) {
+        out.push(hlSpan('num', number[0]))
+        index += number[0].length
+        continue
+      }
+    }
+
+    const ident = rest.match(HL_IDENT)
+    if (ident) {
+      const word = ident[0]
+      const end = index + word.length
+      const isKey = config.keyColon && /^\s*:/.test(code.slice(end)) && hlLineStart(code, index)
+      const kind = isKey ? 'attr' : hlClassify(word, { ...config, lastWord }, code, end)
+      out.push(kind ? hlSpan(kind, word) : hlEscape(word))
+      lastWord = word
+      index = end
+      continue
+    }
+
+    out.push(hlEscape(ch))
+    index += 1
+  }
+  return out.join('')
+}
+
+function hlScanMarkupTag(tag) {
+  const match = tag.match(/^(<\/?)([A-Za-z][\w:.-]*)?([\s\S]*?)(\/?>)$/)
+  if (!match) return hlSpan('com', tag)
+  const [, open, name, attributes, close] = match
+  const out = [`&lt;${open === '</' ? '/' : ''}${name ? hlSpan('tag', name) : ''}`]
+  let index = 0
+  while (index < attributes.length) {
+    const rest = attributes.slice(index)
+    const space = rest.match(HL_SPACE)
+    if (space) {
+      out.push(space[0])
+      index += space[0].length
+      continue
+    }
+    const attr = rest.match(/^[A-Za-z_:@#[\].-][\w:.\-@#[\]]*/)
+    if (attr) {
+      const end = index + attr[0].length
+      out.push(/^\s*=/.test(attributes.slice(end)) ? hlSpan('attr', attr[0]) : hlEscape(attr[0]))
+      index = end
+      continue
+    }
+    const quote = rest.match(/^("[^"]*"|'[^']*')/)
+    if (quote) {
+      out.push(hlSpan('str', quote[0]))
+      index += quote[0].length
+      continue
+    }
+    out.push(hlEscape(attributes[index]))
+    index += 1
+  }
+  out.push(close === '/>' ? '/&gt;' : '&gt;')
+  return out.join('')
+}
+
+function hlScanMarkup(code) {
+  const out = []
+  let index = 0
+  while (index < code.length) {
+    if (code.startsWith('<!--', index)) {
+      const stop = code.indexOf('-->', index + 4)
+      const end = stop < 0 ? code.length : stop + 3
+      out.push(hlSpan('com', code.slice(index, end)))
+      index = end
+      continue
+    }
+    if (code[index] === '<' && /[A-Za-z/!?]/.test(code[index + 1] || '')) {
+      let cursor = index + 1
+      let quote = ''
+      while (cursor < code.length) {
+        const ch = code[cursor]
+        if (quote) {
+          if (ch === quote) quote = ''
+        } else if (ch === '"' || ch === "'") {
+          quote = ch
+        } else if (ch === '>') {
+          break
+        }
+        cursor += 1
+      }
+      out.push(hlScanMarkupTag(code.slice(index, Math.min(cursor + 1, code.length))))
+      index = Math.min(cursor + 1, code.length)
+      continue
+    }
+    const stop = code.indexOf('<', index)
+    const end = stop < 0 ? code.length : stop
+    out.push(hlEscape(code.slice(index, end)))
+    index = end
+  }
+  return out.join('')
+}
+
+function hlScanCss(code) {
+  const out = []
+  let index = 0
+  while (index < code.length) {
+    const rest = code.slice(index)
+    const space = rest.match(HL_SPACE)
+    if (space) {
+      out.push(space[0])
+      index += space[0].length
+      continue
+    }
+    if (code.startsWith('/*', index)) {
+      const stop = code.indexOf('*/', index + 2)
+      const end = stop < 0 ? code.length : stop + 2
+      out.push(hlSpan('com', code.slice(index, end)))
+      index = end
+      continue
+    }
+    const ch = code[index]
+    if (ch === '"' || ch === "'") {
+      const end = hlReadString(code, index, ch, false)
+      out.push(hlSpan('str', code.slice(index, end)))
+      index = end
+      continue
+    }
+    if (ch === '@') {
+      const at = rest.match(/^@[A-Za-z-]+/)
+      if (at) {
+        out.push(hlSpan('key', at[0]))
+        index += at[0].length
+        continue
+      }
+    }
+    if (ch === '#') {
+      const color = rest.match(/^#[0-9a-fA-F]{3,8}\b/)
+      if (color) {
+        out.push(hlSpan('num', color[0]))
+        index += color[0].length
+        continue
+      }
+    }
+    if (/[0-9]/.test(ch)) {
+      const number = rest.match(/^(?:\d*\.?\d+)(?:%|[A-Za-z]+)?/)
+      if (number) {
+        out.push(hlSpan('num', number[0]))
+        index += number[0].length
+        continue
+      }
+    }
+    const ident = rest.match(/^-?[A-Za-z_][\w-]*/)
+    if (ident) {
+      const end = index + ident[0].length
+      out.push(/^\s*:/.test(code.slice(end)) ? hlSpan('attr', ident[0]) : hlEscape(ident[0]))
+      index = end
+      continue
+    }
+    out.push(hlEscape(ch))
+    index += 1
+  }
+  return out.join('')
+}
+
+function hlScanDiff(code) {
+  return code
+    .split('\n')
+    .map((line) => {
+      if (/^\+\+\+|^---|^@@/.test(line)) return hlSpan('meta', line)
+      if (line.startsWith('+')) return hlSpan('add', line)
+      if (line.startsWith('-')) return hlSpan('del', line)
+      return hlEscape(line)
+    })
+    .join('\n')
+}
+
+/**
+ * Highlight one fenced code block.
+ * @param {string} code raw code (plain text)
+ * @param {string} [language] fence info string, e.g. `js` or `{.python}`
+ * @returns {string} escaped HTML with `.rd-tk-*` spans; unknown languages get plain escaped text
+ */
+function highlightCode(code, language) {
+  const source = String(code ?? '')
+  const info = String(language || '')
+    .replace(/^\{\.?/, '')
+    .replace(/\}$/, '')
+    .split(/[\s,]/)[0]
+  const config = hlConfig(info)
+  if (!config) return hlEscape(source)
+  if (config.kind === 'markup') return hlScanMarkup(source)
+  if (config.kind === 'css') return hlScanCss(source)
+  if (config.kind === 'diff') return hlScanDiff(source)
+  return hlScanGeneric(source, config)
+}
+
+
+
+
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 
 function escapeHtml(value) {
@@ -2643,8 +3291,15 @@ function renderInline(source, options = {}) {
   const stash = (html) => `\u0000${tokens.push(html) - 1}\u0000`
   let value = String(source ?? '')
 
+  // Bracket math has to be stashed before the backslash-escape pass, otherwise
+  // `\(a+b\)` would turn into a literal `(a+b)`. Dollar math is stashed later,
+  // after links, so a URL containing `$` is never mistaken for a formula.
+  value = value.replace(/\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g, (match, paren, bracket) =>
+    stash(escapeHtml(bracket === undefined ? match : `\\(${bracket}\\)`)),
+  )
+
   const escaped = []
-  value = value.replace(/\\([\\`*{}\[\]()#+.!_>~|-])/g, (match, ch) => `\u0001${escaped.push(ch) - 1}\u0001`)
+  value = value.replace(/\\([\\`*{}\[\]()#+.!_>~|$-])/g, (match, ch) => `\u0001${escaped.push(ch) - 1}\u0001`)
 
   value = value.replace(/(`+)([\s\S]*?)\1/g, (match, fence, body) => {
     let content = body
@@ -2667,6 +3322,22 @@ function renderInline(source, options = {}) {
   })
 
   value = value.replace(/<((?:https?|mailto):[^>\s]+)>/gi, (match, url) => stash(`<a href="${escapeHtml(url)}" rel="noopener noreferrer" target="_blank">${text(url)}</a>`))
+
+  // Stash TeX before the emphasis pass so `_`, `*` and `\` inside a formula
+  // survive; the KaTeX pass rewrites the restored `$...$` text later.
+  const math = mathParts(value)
+  if (math.some((part) => part.tex !== undefined)) {
+    value = math
+      .map((part) => {
+        if (part.tex === undefined) return part.text
+        // Display delimiters that survive into a paragraph are inline by
+        // definition (standalone lines are handled as blocks above); keeping
+        // them display-sized would split the surrounding sentence.
+        if (part.display) return stash(escapeHtml(`\\(${part.raw.slice(2, -2)}\\)`))
+        return stash(escapeHtml(part.raw))
+      })
+      .join('')
+  }
 
   value = text(value)
 
@@ -2844,6 +3515,59 @@ function fenceInfo(line) {
   return match ? { marker: match[1], char: match[1][0], length: match[1].length, lang: match[2].trim() } : null
 }
 
+const MATH_ENVS = new Set([
+  'equation', 'equation*', 'align', 'align*', 'aligned', 'alignedat', 'gather', 'gather*',
+  'multline', 'multline*', 'split', 'cases', 'array', 'matrix', 'pmatrix', 'bmatrix',
+  'vmatrix', 'Vmatrix', 'eqnarray', 'eqnarray*',
+])
+
+/**
+ * A standalone display formula: `$$ ... $$`, `\\[ ... \\]`, or a raw
+ * `\\begin{equation}...\\end{equation}` block. Multi-line formulas are joined
+ * into one math node; anything without a closing delimiter stays a paragraph.
+ */
+function mathBlockAt(lines, index) {
+  const trimmed = lines[index].trim()
+  if (!trimmed) return null
+
+  const sameLine = (open, close) => {
+    const body = trimmed.slice(open.length)
+    const stop = body.indexOf(close)
+    if (stop < 0) return null
+    return trimmed.slice(0, open.length + stop + close.length)
+  }
+
+  if (trimmed.startsWith('$$')) {
+    const single = sameLine('$$', '$$')
+    if (single) return { raw: single, next: index + 1 }
+    let end = index + 1
+    while (end < lines.length && !lines[end].includes('$$')) end += 1
+    if (end >= lines.length) return null
+    return { raw: [lines[index], ...lines.slice(index + 1, end + 1)].join('\n'), next: end + 1 }
+  }
+
+  if (trimmed.startsWith('\\[')) {
+    const single = sameLine('\\[', '\\]')
+    if (single) return { raw: single, next: index + 1 }
+    let end = index + 1
+    while (end < lines.length && !lines[end].includes('\\]')) end += 1
+    if (end >= lines.length) return null
+    return { raw: [lines[index], ...lines.slice(index + 1, end + 1)].join('\n'), next: end + 1 }
+  }
+
+  const begin = trimmed.match(/^\\begin\{([^}]+)\}/)
+  if (begin && MATH_ENVS.has(begin[1])) {
+    const env = begin[1]
+    let end = index
+    while (end < lines.length && !lines[end].includes(`\\end{${env}}`)) end += 1
+    if (end >= lines.length) return null
+    const body = [lines[index], ...lines.slice(index + 1, end + 1)].join('\n')
+    return { raw: `$$\n${body}\n$$`, next: end + 1 }
+  }
+
+  return null
+}
+
 function isBlockStarter(lines, index) {
   const line = lines[index]
   if (!line.trim()) return false
@@ -2853,6 +3577,7 @@ function isBlockStarter(lines, index) {
     /^>\s?/.test(line) ||
     /^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(line) ||
     Boolean(listInfo(line)) ||
+    Boolean(mathBlockAt(lines, index)) ||
     isTableStart(lines, index)
   )
 }
@@ -2877,8 +3602,16 @@ function renderBlocks(lines, options = {}) {
         index += 1
       }
       index += 1
-      const cls = info.lang ? ` class="language-${escapeHtml(info.lang.split(/\s+/)[0])}"` : ''
-      out.push(`<pre><code${cls}>${escapeHtml(body.join('\n'))}</code></pre>`)
+      const lang = info.lang ? info.lang.split(/\s+/)[0] : ''
+      const cls = lang ? ` class="language-${escapeHtml(lang)}"` : ''
+      out.push(`<pre><code${cls}>${highlightCode(body.join('\n'), lang)}</code></pre>`)
+      continue
+    }
+
+    const mathBlock = mathBlockAt(lines, index)
+    if (mathBlock) {
+      out.push(`<div class="rd-math-block">${escapeHtml(mathBlock.raw)}</div>`)
+      index = mathBlock.next
       continue
     }
 
@@ -2980,133 +3713,6 @@ function markdownRender(source, options = {}) {
     .replace(/\r\n?/g, '\n')
     .split('\n')
   return renderBlocks(lines, options)
-}
-
-
-const KATEX_JS = '/dsh-reader-live/assets/katex/katex.min.js'
-const KATEX_CSS = '/dsh-reader-live/assets/katex/katex.min.css'
-
-let katexInstance = null
-let katexPromise = null
-
-/** The loaded KaTeX instance, or null before the first formula is rendered. */
-function loadedKatex() {
-  return katexInstance
-}
-
-/** Inline TeX keeps its delimiters tight; this rejects prices like `$5 和 $6`. */
-function isInlineMath(tex) {
-  return Boolean(tex) && !/^\s/.test(tex) && !/\s$/.test(tex) && !/^\d+(?:[.,]\d+)?$/.test(tex)
-}
-
-/** True when the text contains inline or block TeX delimiters. */
-function hasMath(text) {
-  return mathParts(String(text || '')).some((part) => part.tex)
-}
-
-/**
- * Load KaTeX once, on demand. The CSS is injected first so the fonts resolve
- * relative to the stylesheet (`assets/katex/fonts/*.woff2`).
- * @returns {Promise<object>} window.katex
- */
-function ensureKatex() {
-  if (katexInstance) return Promise.resolve(katexInstance)
-  if (katexPromise) return katexPromise
-  if (typeof document === 'undefined') return Promise.reject(new Error('katex unavailable'))
-  katexPromise = new Promise((resolve, reject) => {
-    if (!document.querySelector('link[data-reader-katex]')) {
-      const link = document.createElement('link')
-      link.rel = 'stylesheet'
-      link.href = KATEX_CSS
-      link.dataset.readerKatex = '1'
-      document.head.appendChild(link)
-    }
-    if (window.katex) {
-      katexInstance = window.katex
-      resolve(katexInstance)
-      return
-    }
-    const script = document.createElement('script')
-    script.src = KATEX_JS
-    script.async = true
-    script.dataset.readerKatex = '1'
-    script.onload = () => {
-      if (window.katex) {
-        katexInstance = window.katex
-        resolve(katexInstance)
-      } else {
-        reject(new Error('katex unavailable'))
-      }
-    }
-    script.onerror = () => reject(new Error('katex failed to load'))
-    document.head.appendChild(script)
-  }).catch((error) => {
-    katexPromise = null
-    throw error
-  })
-  return katexPromise
-}
-
-function mathParts(text) {
-  const pattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g
-  const parts = []
-  let last = 0
-  let match
-  while ((match = pattern.exec(text)) !== null) {
-    const display = match[1] !== undefined || match[2] !== undefined
-    const tex = match[1] ?? match[2] ?? match[3] ?? match[4] ?? ''
-    if (!tex.trim() || (!display && !isInlineMath(tex))) {
-      last = match.index + match[0].length
-      continue
-    }
-    if (match.index > last) parts.push({ text: text.slice(last, match.index) })
-    parts.push({ tex, display })
-    last = match.index + match[0].length
-  }
-  if (last < text.length) parts.push({ text: text.slice(last) })
-  return parts
-}
-
-/**
- * Replace TeX delimiters in a sanitized HTML string with KaTeX markup.
- * Code and pre nodes are left untouched.
- * @param {string} html sanitized HTML
- * @param {object} [katex] window.katex (defaults to the loaded instance)
- */
-function renderMathInHtml(html, katex = katexInstance) {
-  if (!katex || typeof document === 'undefined') return String(html || '')
-  const container = document.createElement('div')
-  container.innerHTML = String(html || '')
-  const walker = document.createTreeWalker(container, 4)
-  const nodes = []
-  while (walker.nextNode()) nodes.push(walker.currentNode)
-  for (const node of nodes) {
-    const parent = node.parentElement
-    if (!parent || parent.closest('pre, code')) continue
-    const parts = mathParts(node.nodeValue || '')
-    if (!parts.some((part) => part.tex)) continue
-    const fragment = document.createDocumentFragment()
-    for (const part of parts) {
-      if (part.tex) {
-        const span = document.createElement('span')
-        span.className = part.display ? 'rd-math-block' : 'rd-math-inline'
-        try {
-          span.innerHTML = katex.renderToString(part.tex, {
-            displayMode: part.display,
-            throwOnError: false,
-            strict: 'ignore',
-          })
-        } catch {
-          span.textContent = part.tex
-        }
-        fragment.appendChild(span)
-      } else if (part.text) {
-        fragment.appendChild(document.createTextNode(part.text))
-      }
-    }
-    parent.replaceChild(fragment, node)
-  }
-  return container.innerHTML
 }
 
 
@@ -4007,7 +4613,7 @@ function markTerms(root, concepts) {
   for (const node of nodes) {
     const text = node.nodeValue
     const parent = node.parentElement
-    if (!text || !text.trim() || !parent || parent.closest('.rd-card, .rd-trans')) continue
+    if (!text || !text.trim() || !parent || parent.closest('.rd-card, .rd-trans, .katex, math, .rd-math-block, .rd-math-inline')) continue
     matcher.lastIndex = 0
     if (!matcher.test(text)) continue
     matcher.lastIndex = 0
@@ -7919,6 +8525,7 @@ function ReaderView(props) {
   const drawerScroll = React.useRef({})
   const lastDrawer = React.useRef(null)
   const [layoutTick, setLayoutTick] = React.useState(0)
+  const [katexReady, setKatexReady] = React.useState(() => Boolean(loadedKatex()))
   const [readingProgress, setReadingProgress] = React.useState(0)
   const [historyTick, setHistoryTick] = React.useState(0)
   const marksState = React.useRef({ root: null, view: '', concepts: '', annotations: '' })
@@ -8258,7 +8865,7 @@ function ReaderView(props) {
       marksState.current = { root, view: '', concepts: '', annotations: '' }
       return
     }
-    const view = `${doc.path}:${doc.fingerprint || ''}:${chapter}`
+    const view = `${doc.path}:${doc.fingerprint || ''}:${chapter}:${katexReady ? 'math' : 'plain'}`
     const conceptSig = conceptSignature(docConcepts)
     const annotationSig = annotationSignature(docAnnotations, chapter)
     const previous = marksState.current
@@ -8270,7 +8877,7 @@ function ReaderView(props) {
       markTerms(root, docConcepts)
     }
     marksState.current = { root, view, concepts: conceptSig, annotations: annotationSig }
-  }, [doc, chapter, docAnnotations, docConcepts, translationMode])
+  }, [doc, chapter, docAnnotations, docConcepts, translationMode, katexReady])
 
   React.useEffect(() => {
     if (!doc) return
@@ -11724,11 +12331,35 @@ function ReaderView(props) {
     )
   }
 
-  const renderedHtml = React.useMemo(() => {
+  const mathSource = React.useMemo(() => {
     if (!doc || doc.ext === '.pdf') return ''
     if (doc.ext === '.epub' || doc.ext === '.docx') return (chaptersFor(doc)[chapter] || {}).html || ''
-    return markdownRender(decodeText(doc.bytes), { resolveImage: markdownImageResolver(sessionId, doc) })
+    return decodeText(doc.bytes)
   }, [doc, chapter])
+
+  // KaTeX is lazy: the first document with TeX loads it once, then the flag
+  // from the component's state re-renders the body with real formulas.
+  React.useEffect(() => {
+    if (!mathSource || katexReady || loadedKatex() || !hasMath(mathSource)) return undefined
+    let alive = true
+    ensureKatex()
+      .then(() => {
+        if (alive) setKatexReady(true)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [mathSource, katexReady])
+
+  const renderedHtml = React.useMemo(() => {
+    if (!doc || doc.ext === '.pdf') return ''
+    let html
+    if (doc.ext === '.epub' || doc.ext === '.docx') html = (chaptersFor(doc)[chapter] || {}).html || ''
+    else html = markdownRender(decodeText(doc.bytes), { resolveImage: markdownImageResolver(sessionId, doc) })
+    if (mathSource && loadedKatex() && hasMath(mathSource)) html = renderMathInHtml(html)
+    return html
+  }, [doc, chapter, mathSource, katexReady])
 
   const translatedOnlyHtml = React.useMemo(() => {
     if (!doc || doc.ext === '.pdf' || translationMode !== 'only') return ''

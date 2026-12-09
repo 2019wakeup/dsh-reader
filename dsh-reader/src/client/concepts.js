@@ -111,7 +111,7 @@ export function markTerms(root, concepts) {
   for (const node of nodes) {
     const text = node.nodeValue
     const parent = node.parentElement
-    if (!text || !text.trim() || !parent || parent.closest('.rd-card, .rd-trans')) continue
+    if (!text || !text.trim() || !parent || parent.closest('.rd-card, .rd-trans, .katex, math, .rd-math-block, .rd-math-inline')) continue
     matcher.lastIndex = 0
     if (!matcher.test(text)) continue
     matcher.lastIndex = 0

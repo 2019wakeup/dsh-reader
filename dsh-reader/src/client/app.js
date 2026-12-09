@@ -427,6 +427,7 @@ export function ReaderView(props) {
   const drawerScroll = React.useRef({})
   const lastDrawer = React.useRef(null)
   const [layoutTick, setLayoutTick] = React.useState(0)
+  const [katexReady, setKatexReady] = React.useState(() => Boolean(loadedKatex()))
   const [readingProgress, setReadingProgress] = React.useState(0)
   const [historyTick, setHistoryTick] = React.useState(0)
   const marksState = React.useRef({ root: null, view: '', concepts: '', annotations: '' })
@@ -766,7 +767,7 @@ export function ReaderView(props) {
       marksState.current = { root, view: '', concepts: '', annotations: '' }
       return
     }
-    const view = `${doc.path}:${doc.fingerprint || ''}:${chapter}`
+    const view = `${doc.path}:${doc.fingerprint || ''}:${chapter}:${katexReady ? 'math' : 'plain'}`
     const conceptSig = conceptSignature(docConcepts)
     const annotationSig = annotationSignature(docAnnotations, chapter)
     const previous = marksState.current
@@ -778,7 +779,7 @@ export function ReaderView(props) {
       markTerms(root, docConcepts)
     }
     marksState.current = { root, view, concepts: conceptSig, annotations: annotationSig }
-  }, [doc, chapter, docAnnotations, docConcepts, translationMode])
+  }, [doc, chapter, docAnnotations, docConcepts, translationMode, katexReady])
 
   React.useEffect(() => {
     if (!doc) return
@@ -4232,11 +4233,35 @@ export function ReaderView(props) {
     )
   }
 
-  const renderedHtml = React.useMemo(() => {
+  const mathSource = React.useMemo(() => {
     if (!doc || doc.ext === '.pdf') return ''
     if (doc.ext === '.epub' || doc.ext === '.docx') return (chaptersFor(doc)[chapter] || {}).html || ''
-    return markdownRender(decodeText(doc.bytes), { resolveImage: markdownImageResolver(sessionId, doc) })
+    return decodeText(doc.bytes)
   }, [doc, chapter])
+
+  // KaTeX is lazy: the first document with TeX loads it once, then the flag
+  // from the component's state re-renders the body with real formulas.
+  React.useEffect(() => {
+    if (!mathSource || katexReady || loadedKatex() || !hasMath(mathSource)) return undefined
+    let alive = true
+    ensureKatex()
+      .then(() => {
+        if (alive) setKatexReady(true)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [mathSource, katexReady])
+
+  const renderedHtml = React.useMemo(() => {
+    if (!doc || doc.ext === '.pdf') return ''
+    let html
+    if (doc.ext === '.epub' || doc.ext === '.docx') html = (chaptersFor(doc)[chapter] || {}).html || ''
+    else html = markdownRender(decodeText(doc.bytes), { resolveImage: markdownImageResolver(sessionId, doc) })
+    if (mathSource && loadedKatex() && hasMath(mathSource)) html = renderMathInHtml(html)
+    return html
+  }, [doc, chapter, mathSource, katexReady])
 
   const translatedOnlyHtml = React.useMemo(() => {
     if (!doc || doc.ext === '.pdf' || translationMode !== 'only') return ''

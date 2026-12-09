@@ -1,6 +1,7 @@
 export const READER_CSS = `
 .rd-root,.rd-root *,.rd-hover-zone *,.rd-note-mask *{box-sizing:border-box}
 .rd-root{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif}
+.rd-root{--rd-tk-key:#7c3aed;--rd-tk-str:#0f7b4f;--rd-tk-num:#b45309;--rd-tk-fn:#2563eb;--rd-tk-type:#b91c1c;--rd-tk-lit:#0e7490;--rd-tk-tag:#2563eb;--rd-tk-attr:#b45309;--rd-tk-meta:#7c3aed;--rd-tk-add:#0f7b4f;--rd-tk-del:#b91c1c}
 .rd-toolbar{display:flex;align-items:center;gap:8px;height:44px;flex:0 0 auto;padding:0 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}
 .rd-icon-btn{width:30px;min-width:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .rd-icon-btn svg{display:block;width:18px;height:18px;flex:0 0 auto}
@@ -42,6 +43,25 @@ export const READER_CSS = `
 .rd-prose pre{margin:1em 0;padding:14px 16px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);overflow:auto;font-size:.86em;line-height:1.6}
 .rd-prose code{font-family:ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",Consolas,monospace;font-size:.9em;background:var(--dsw-alias-bg-layer-2);padding:1px 5px;border-radius:5px}
 .rd-prose pre code{background:transparent;padding:0;border-radius:0}
+.rd-prose .rd-math-inline{display:inline-block;max-width:100%;vertical-align:-.15em}
+.rd-prose .rd-math-block{display:block;overflow-x:auto;overflow-y:hidden;margin:.9em 0;padding:1px 0}
+.rd-prose .katex{font-size:1.02em}
+.rd-prose .katex-display{margin:.45em 0}
+.rd-prose .katex .katex-mathml,.rd-prose .katex-mathml{display:none!important}
+.rd-tk-com{color:var(--dsw-alias-label-secondary);font-style:italic}
+.rd-tk-key{color:color-mix(in srgb,var(--rd-tk-key) 78%,var(--dsw-alias-label-primary))}
+.rd-tk-str{color:color-mix(in srgb,var(--rd-tk-str) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-num{color:color-mix(in srgb,var(--rd-tk-num) 84%,var(--dsw-alias-label-primary))}
+.rd-tk-fn{color:color-mix(in srgb,var(--rd-tk-fn) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-type{color:color-mix(in srgb,var(--rd-tk-type) 78%,var(--dsw-alias-label-primary))}
+.rd-tk-lit{color:color-mix(in srgb,var(--rd-tk-lit) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-tag{color:color-mix(in srgb,var(--rd-tk-tag) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-attr{color:color-mix(in srgb,var(--rd-tk-attr) 82%,var(--dsw-alias-label-primary))}
+.rd-tk-meta{color:color-mix(in srgb,var(--rd-tk-meta) 78%,var(--dsw-alias-label-primary));font-weight:600}
+.rd-tk-add{color:color-mix(in srgb,var(--rd-tk-add) 86%,var(--dsw-alias-label-primary))}
+.rd-tk-del{color:color-mix(in srgb,var(--rd-tk-del) 84%,var(--dsw-alias-label-primary))}
+.rd-prose .rd-tk-com{font-size:.98em}
+.rd-chat-md .rd-tk-com,.rd-rich .rd-tk-com{font-style:italic}
 .rd-prose ul,.rd-prose ol{margin:.8em 0;padding-left:1.4em}
 .rd-prose li{margin:.3em 0}
 .rd-prose hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:2em 0}
