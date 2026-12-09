@@ -367,6 +367,9 @@ export function ReaderView(props) {
   const [showHelp, setShowHelp] = React.useState(false)
   const [pendingAnchor, setPendingAnchor] = React.useState(null)
   const [relink, setRelink] = React.useState(null)
+  // Fingerprint the reader already dismissed or migrated; the store can arrive
+  // or change after the offer was shown, and it must not pop back up.
+  const relinkSettledRef = React.useRef(null)
   const [mergeTarget, setMergeTarget] = React.useState('')
   const [conceptSort, setConceptSort] = React.useState('recent')
   const [conceptScope, setConceptScope] = React.useState(null)
@@ -1266,7 +1269,8 @@ export function ReaderView(props) {
         next.pdf.tocReliable = false
       }
       const key = next.fingerprint || entry.path
-      setRelink(staleDocFor(store.docs, entry.path, key))
+      relinkSettledRef.current = null
+      setRelink(relinkPlan(store.docs, entry.path, key))
       if (next.fingerprint) {
         api
           .mutate(sessionId, {
@@ -1388,6 +1392,19 @@ export function ReaderView(props) {
       },
     )
   }, [sessionId, entries, doc])
+
+  // The store and the file list load in parallel, and a document restored from
+  // the saved view can finish loading before the store is here. `openDoc` then
+  // saw an empty store and could not offer to migrate the old annotations, so
+  // recompute the offer as soon as the store lands (or changes) instead of
+  // leaving those annotations invisible for this open.
+  React.useEffect(() => {
+    if (!doc || !doc.fingerprint) return
+    if (relink) return
+    if (relinkSettledRef.current === doc.fingerprint) return
+    const next = relinkPlan(store.docs, doc.path, doc.fingerprint)
+    if (next) setRelink(next)
+  }, [doc, store, relink])
 
   // Reading-position reporting (spec §6.1): one throttled POST per document /
   // page / chapter change, with the context window the host caches for tools.
@@ -6150,8 +6167,13 @@ export function ReaderView(props) {
             {
               className: 'rd-btn',
               onClick: () =>
-                applyMutation({ op: 'doc/relink', fromKey: relink.fromKey, toKey: docKey })
+                applyMutation({
+                  op: 'doc/relink',
+                  fromKeys: relink.entries.map((entry) => entry.fromKey),
+                  toKey: docKey,
+                })
                   .then(() => {
+                    relinkSettledRef.current = docKey
                     setRelink(null)
                     flash(t('label.relinked'))
                   })
@@ -6159,7 +6181,17 @@ export function ReaderView(props) {
             },
             t('action.relink'),
           ),
-          h('button', { className: 'rd-btn ghost', onClick: () => setRelink(null) }, t('action.dismiss')),
+          h(
+            'button',
+            {
+              className: 'rd-btn ghost',
+              onClick: () => {
+                relinkSettledRef.current = docKey
+                setRelink(null)
+              },
+            },
+            t('action.dismiss'),
+          ),
         )
       : null,
     h('div', { className: 'rd-body' }, renderContent(), renderDrawer()),
