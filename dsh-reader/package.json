@@ -1,6 +1,6 @@
 {
   "name": "@2019wakeup/dsh-reader",
-  "version": "0.16.6",
+  "version": "0.17.0-rc.1",
   "type": "module",
   "description": "Reading workspace with concept cards and in-reader conversation for DeepSeek Harness",
   "exports": {
@@ -59,7 +59,7 @@
     "eval:translate": "node eval/translate.mjs --offline"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.2.0-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-tools": ">=0.2.0-rc.1 <0.4.0-0"
   },
   "license": "MIT",
   "author": "2019wakeup",
@@ -85,7 +85,7 @@
     "annotations"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.5 <0.4.0-0"
   },
   "publishConfig": {
     "access": "public"

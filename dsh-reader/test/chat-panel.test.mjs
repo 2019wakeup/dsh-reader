@@ -657,7 +657,18 @@ test('inputActions 缺失时浮层不显示问 AI', async (ctx) => {
   assert.match(container.querySelector('.rd-mini').textContent, /解释/)
 })
 
+function setBootRelease(ctx, version) {
+  const previous = win.__DSH_BOOT__
+  if (version === undefined) delete win.__DSH_BOOT__
+  else win.__DSH_BOOT__ = { release: { version } }
+  ctx.after(() => {
+    if (previous === undefined) delete win.__DSH_BOOT__
+    else win.__DSH_BOOT__ = previous
+  })
+}
+
 test('对话抽屉标题行的按钮把对话页打开', async (ctx) => {
+  setBootRelease(ctx, '0.2.2-rc.5')
   const calls = []
   const fixture = readerChatProps()
   const { container } = await mountReader(ctx, {
@@ -676,6 +687,42 @@ test('对话抽屉标题行的按钮把对话页打开', async (ctx) => {
     button.dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
   })
   assert.deepEqual(calls, [{ view: 'chat', focus: '' }])
+})
+
+test('DSH 0.3.0 下隐藏对话页跳转按钮', async (ctx) => {
+  setBootRelease(ctx, '0.3.0-rc.1')
+  const fixture = readerChatProps()
+  const { container } = await mountReader(ctx, {
+    ...fixture.props,
+    openView: () => {
+      throw new Error('openView must not be wired on DSH 0.3.0')
+    },
+  })
+  const chatButton = toolbarButton(container, ['对话', 'Chat'])
+  await act(async () => {
+    chatButton.dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
+  })
+  assert.ok(await waitFor(() => container.querySelector('.rd-chat')), 'chat panel rendered')
+  assert.ok(container.querySelector('.rd-drawer-head-actions [data-chat-action="open-view"]') === null, 'no open-view button on DSH 0.3.0')
+  assert.ok(container.querySelector('.rd-drawer-head-actions [data-chat-action="toggle-all"]'), 'history toggle remains')
+})
+
+test('DSH 版本缺失时默认隐藏对话页跳转按钮', async (ctx) => {
+  setBootRelease(ctx, undefined)
+  const fixture = readerChatProps()
+  const { container } = await mountReader(ctx, {
+    ...fixture.props,
+    openView: () => {
+      throw new Error('openView must not be wired without a DSH release version')
+    },
+  })
+  const chatButton = toolbarButton(container, ['对话', 'Chat'])
+  await act(async () => {
+    chatButton.dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
+  })
+  assert.ok(await waitFor(() => container.querySelector('.rd-chat')), 'chat panel rendered')
+  assert.ok(container.querySelector('.rd-drawer-head-actions [data-chat-action="open-view"]') === null, 'no open-view button without a DSH release version')
+  assert.ok(container.querySelector('.rd-drawer-head-actions [data-chat-action="toggle-all"]'), 'history toggle remains')
 })
 
 test('openView 缺失时标题行只保留历史按钮', async (ctx) => {

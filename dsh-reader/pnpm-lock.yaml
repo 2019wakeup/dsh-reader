@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       '@deepseek-ai/dsh-tools':
-        specifier: '>=0.2.0-rc.1 <0.3.0-0'
+        specifier: '>=0.2.0-rc.1 <0.4.0-0'
         version: 0.2.0-rc.2(9d68daeda78f0b79900528ad6a97a838)
     devDependencies:
       esbuild:

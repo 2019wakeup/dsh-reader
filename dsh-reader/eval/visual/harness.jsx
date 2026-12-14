@@ -303,6 +303,13 @@ async function main() {
   }
   window.__mockConversation = mockConversation
 
+  // The reader's entry wrapper only offers the drawer's "Open in conversation"
+  // action when the host reports 0.2.x: 0.3.x changed openView's focus
+  // argument and the chat view does not declare accepts. Keep this scenario
+  // on the 0.2.x branch so the existing chat-panel baseline still covers the
+  // button; a 0.3.x host is covered by the unit tests instead.
+  window.__DSH_BOOT__ = { release: { version: '0.2.2-rc.5' } }
+
   window.__ModuleLoader__ = {
     load({ factory }) {
       window.__bundle = factory((name) => {

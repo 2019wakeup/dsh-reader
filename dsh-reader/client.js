@@ -8369,7 +8369,7 @@ function PdfPane(props) {
   )
 }
 
-const READER_VERSION = '0.16.6'
+const READER_VERSION = '0.17.0-rc.1'
 
 class ReaderBoundary extends React.Component {
   constructor(props) {
@@ -14349,11 +14349,27 @@ function apply(ctx) {
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => style.remove(), 'reader styles')
   }
+  // DSH 0.2.x accepts openView(view, focus: string), so the drawer's
+  // "open in conversation" button can switch straight to the chat view.
+  // DSH 0.3.x takes a ConversationFocus object and requires the target view to
+  // declare accepts; chat does not, so openView('chat', '') becomes a silent
+  // no-op. Only wire the button on 0.2.x; app.js hides it when openView is not
+  // a function. Missing/bootstrap values are treated as 0.3.x so no dead
+  // button is shown.
+  function canJumpToConversation() {
+    const version = typeof window !== 'undefined' ? window.__DSH_BOOT__?.release?.version : undefined
+    return typeof version === 'string' && /^0\.2\./.test(version)
+  }
   // The reader panel resolves durable message images itself (the standard
   // conversation props only carry attachment refs), so pass the client Session
   // object layer down as a prop instead of making it a module dependency.
   const View = (props) =>
-    React.createElement(ReaderRoot, { ...props, sessions: ctx.sessions, conversation: ctx.conversation })
+    React.createElement(ReaderRoot, {
+      ...props,
+      sessions: ctx.sessions,
+      conversation: ctx.conversation,
+      ...(canJumpToConversation() ? {} : { openView: undefined }),
+    })
   ctx.slots.inject('conversation.view', () =>
     ctx.slots.register(
       {

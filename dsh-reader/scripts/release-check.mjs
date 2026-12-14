@@ -48,12 +48,12 @@ await check('unit + DOM tests', async () => {
 
 await check('eval pipeline', async () => {
   command('eval', 'node eval/run.mjs')
-  return '18/18'
+  return '22/22'
 })
 
 await check('visual pipeline', async () => {
   command('visual', 'node eval/visual.mjs')
-  return '171 checks + baselines'
+  return '184 checks + baselines'
 })
 
 await check('translation eval', async () => {
