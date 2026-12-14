@@ -45,6 +45,7 @@
 ## 预发布（灰度渠道）
 
 - 预发布版本号用 SemVer 预发布标识，例如 `0.17.0-rc.1`。版本号含 `-` 时，release workflow 自动用 npm `next` dist-tag 发布，不移动 `latest`；stable 用户不会被自动升级到预发布版。
+- 灰度索引：在 `dsh-reader/` 运行 `pnpm market:build:gray` 生成仓库根的 `plugin-market-gray.json`，用 `pnpm market:verify:gray` 校验。索引里的 git source 固定到生成时的 HEAD；当前灰度分支的 raw 地址为 `https://raw.githubusercontent.com/2019wakeup/dsh-reader/feat/dsh-0.3-compat/plugin-market-gray.json`。主索引仍只写稳定版。
 - 推 `v0.17.0-rc.1` 这样的 tag 触发 npm 发布（workflow 目前只发 npm 包）；如需 GitHub Release，请手动创建并标记为 pre-release。主分支的市场索引不预置预发布版本，灰度用户通过插件「版本」里的「显示预发布版本」或显式 `@2019wakeup/dsh-reader@0.17.0-rc.1` 安装。
 - 预发布分支不合并主分支；等 DSH 0.3 转正式后再把同一实现以正式版本合入并更新主市场索引。
 

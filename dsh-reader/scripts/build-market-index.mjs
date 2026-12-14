@@ -7,7 +7,11 @@
  * on npm the entry installs from the registry; before that it falls back to a
  * commit-pinned Git install of this repository's `dsh-reader/` directory.
  *
- * Usage: node scripts/build-market-index.mjs [--out <path>]
+ * Usage: node scripts/build-market-index.mjs [--gray] [--out <path>]
+ *
+ * `--gray` writes the separate gray-channel index for prereleases. It uses the
+ * same plugin entry and version as the main index; only the index title and
+ * description differ so users can tell the channels apart in Discover.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+const gray = process.argv.includes('--gray')
 const outIndex = process.argv.indexOf('--out')
 const outPath = outIndex >= 0 && process.argv[outIndex + 1]
   ? path.resolve(process.argv[outIndex + 1])
@@ -91,11 +96,18 @@ const publishTimestamp = publishedAt() ?? Math.floor(Date.now() / 1000)
 
 const index = {
   format: 1,
-  title: { zh: '砚读 · DSH 阅读插件', en: 'Yandu · DSH Reader' },
-  description: {
-    zh: '在 DSH 里读 PDF / EPUB / Markdown，概念卡与原生对话连着读。',
-    en: 'Read PDF, EPUB and Markdown in DSH with concept cards and an in-reader conversation panel.',
-  },
+  title: gray
+    ? { zh: '砚读 · DSH 0.3 灰度预发布', en: 'Yandu · DSH 0.3 Gray Pre-release' }
+    : { zh: '砚读 · DSH 阅读插件', en: 'Yandu · DSH Reader' },
+  description: gray
+    ? {
+      zh: '面向 DSH 0.3 灰度用户的预发布版；稳定版请使用主索引。',
+      en: 'Pre-release for DSH 0.3 gray users. Use the main index for stable releases.',
+    }
+    : {
+      zh: '在 DSH 里读 PDF / EPUB / Markdown，概念卡与原生对话连着读。',
+      en: 'Read PDF, EPUB and Markdown in DSH with concept cards and an in-reader conversation panel.',
+    },
   metadata: {
     categories: { reading: { title: { zh: '阅读', en: 'Reading' } } },
     labels: {
