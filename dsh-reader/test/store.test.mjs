@@ -90,6 +90,15 @@ test('keeps pdfSpread a boolean and defaults it off', async () => {
   assert.equal((await readStore(cwd)).prefs.pdfSpread, false)
 })
 
+test('pdfLayout defaults to scroll and only accepts known modes', async () => {
+  const cwd = await tmpWorkspace()
+  assert.equal((await readStore(cwd)).prefs.pdfLayout, 'scroll')
+  await writeStore(cwd, { ...emptyStore(), prefs: { pdfLayout: 'paged' } })
+  assert.equal((await readStore(cwd)).prefs.pdfLayout, 'paged')
+  await writeStore(cwd, { ...emptyStore(), prefs: { pdfLayout: 'wide' } })
+  assert.equal((await readStore(cwd)).prefs.pdfLayout, 'scroll')
+})
+
 test('writes atomically and leaves no temp file', async () => {
   const cwd = await tmpWorkspace()
   const store = await readStore(cwd)

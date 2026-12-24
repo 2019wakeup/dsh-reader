@@ -19,3 +19,5 @@ pnpm build
 - Node.js 22+
 - DSH 桌面版（`pnpm eval:visual` / `pnpm release:check` 需要）
 - Chrome（视觉门禁）
+
+视觉/动效/发布门禁默认连当前 DSH 桌面版（`DSH_WEB_URL` + `DSH_SESSION_ID`）。也可对独立的 `dsh web` 实例跑：先 `curl -c cookies.txt "<dsh web 打印的 ?token=… 地址>"` 交换认证 cookie，再设 `DSH_WEB_URL=http://127.0.0.1:<port>` 与 `DSH_COOKIE="<cookie name=value>"`（cookie 只放环境变量，不要提交）。

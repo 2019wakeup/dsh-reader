@@ -87,7 +87,7 @@ dsh plugin --profile web add ./dsh-reader
 - 概念抽屉默认按当前书过滤，可切「全部」。
 - 搜索：⌘F 全文搜索（Markdown/EPUB/Word 定位原文，Word 跨章；PDF 逐页提取跳页）。
 - 翻译：Markdown/EPUB/Word 三态「关 / 段落对照 / 仅译文」；PDF 右侧译文抽屉按页对照；划词可即时翻译；目标语言可选中/英/日/韩/法/德/西/俄/葡，源语言默认自动检测（也可手动指定），原文已是目标语言时不发请求、只提示，可点「仍要翻译」强制翻；设置里可维护术语表，prompt 会注入术语和章节上下文；按段缓存不重复计费，prompt/术语变化会让旧译文失效并显示“旧译文，待刷新”。表格在仅译文模式下按单元格翻译，对照模式保持原文。失败段落保留并可重试，PDF 当前页完成后预取下一页。
-- 阅读：浅色/深色/米黄主题、PDF 双页、方向键或 J/K 翻页；设置重启保留。
+- 阅读：浅色/深色/米黄主题；PDF 默认连续滚动（每页纵向排列、只渲染视口附近的页，滚动时当前页码跟随变化，程序跳页会滚到目标页；设置里可切回翻页/双页），方向键或 J/K 跳页、Home/End 到首尾，缩放与重开回到上次页码与页内位置；设置重启保留。
 - 数据：JSON 导出/导入、标注 Markdown 导出、最近 5 份备份一键恢复；最近 10 次发送内容可在设置查看。
 - 概念：支持合并（别名/出现位置随目标保留）；原文改动后按路径发现旧标注并一键迁移。
 - 回答生成时正文会像主对话一样流式出现在气泡里；还没有正文时显示当前动作（正在读取文件/执行命令…）而不是空白，底部不再重复「生成中」横条。
@@ -127,9 +127,9 @@ dsh plugin --profile web add ./dsh-reader
 ## 开发
 
 ```bash
-node --test test/*.test.mjs     # 单元与冒烟测试（569 条）
+node --test test/*.test.mjs     # 单元与冒烟测试（581 条）
 node eval/run.mjs               # 产品级 eval（22 项）
-node eval/visual.mjs            # 视觉 eval（无头 Chrome，184 项检查 + 22 张像素基线）
+node eval/visual.mjs            # 视觉 eval（无头 Chrome，192 项检查 + 23 张像素基线）
 node eval/motion.mjs            # 动效 eval（无头 Chrome，16 项）
 node eval/layout-host.mjs       # 宿主布局探针（6 项）
 node scripts/build-client.mjs   # 由 src/client/*.js 生成 client.js

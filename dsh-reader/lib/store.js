@@ -48,6 +48,7 @@ function normalizePrefs(raw) {
     hoverDelay: number(raw.hoverDelay, base.hoverDelay, 80, 600),
     cardTrigger: ['hover', 'click', 'off'].includes(raw.cardTrigger) ? raw.cardTrigger : base.cardTrigger,
     pdfSpread: typeof raw.pdfSpread === 'boolean' ? raw.pdfSpread : base.pdfSpread,
+    pdfLayout: ['scroll', 'paged'].includes(raw.pdfLayout) ? raw.pdfLayout : base.pdfLayout,
     pageKeys: ['arrows', 'jk'].includes(raw.pageKeys) ? raw.pageKeys : base.pageKeys,
     model:
       raw.model && typeof raw.model === 'object' && typeof raw.model.provider === 'string' && typeof raw.model.model === 'string'

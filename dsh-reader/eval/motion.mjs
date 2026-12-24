@@ -33,6 +33,9 @@ if (!SESSION) {
   process.exit(1)
 }
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+// Optional auth cookie for standalone `dsh web` hosts, which require the
+// token-exchange cookie set by `GET /?token=...`. Desktop hosts don't need it.
+const AUTH_COOKIE = process.env.DSH_COOKIE || ''
 const DEMOS = ['示例-分布式系统阅读.md', '示例-Markdown语法.md', '示例-分布式系统.epub', '示例-分布式系统.pdf']
 
 // Hard product budget from PRD §7.5: the gate must stay usable on every release.
@@ -49,7 +52,7 @@ function record(name, pass, detail, data) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function dshJson(url) {
-  const response = await fetch(DSH + url)
+  const response = await fetch(DSH + url, AUTH_COOKIE ? { headers: { cookie: AUTH_COOKIE } } : undefined)
   if (!response.ok) throw new Error(`DSH ${url} -> ${response.status}`)
   return response.json()
 }
@@ -67,6 +70,7 @@ async function buildFixtures() {
   for (const entry of entries) {
     const response = await fetch(
       `${DSH}/dsh-reader-live/api/file?sessionId=${encodeURIComponent(SESSION)}&path=${encodeURIComponent(entry.path)}`,
+      AUTH_COOKIE ? { headers: { cookie: AUTH_COOKIE } } : undefined,
     )
     const bytes = new Uint8Array(await response.arrayBuffer())
     fingerprints[entry.name] = response.headers.get('x-doc-fingerprint') || docFingerprint(bytes)
@@ -270,6 +274,8 @@ async function startServer(fixtures, harnessCode) {
           method: req.method,
           headers: (() => {
             const headers = { ...req.headers, host: `127.0.0.1:${DSH_PORT}` }
+            if (AUTH_COOKIE) headers.cookie = AUTH_COOKIE
+            if (headers.origin) headers.origin = `http://127.0.0.1:${DSH_PORT}`
             delete headers['accept-encoding']
             return headers
           })(),

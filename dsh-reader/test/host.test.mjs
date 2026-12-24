@@ -467,6 +467,25 @@ test('prefs/set stores validated preferences', async (t) => {
   assert.equal(body.store.prefs.lineHeight, 1.85, 'untouched prefs keep their defaults')
 })
 
+test('prefs/set validates pdfLayout and defaults it to scroll', async (t) => {
+  const { call } = await setup(t)
+  const initial = (await (await call('/dsh-reader-live/api/store?sessionId=s1')).json()).store
+  assert.equal(initial.prefs.pdfLayout, 'scroll')
+  const ok = await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'prefs/set', prefs: { pdfLayout: 'paged' } }),
+  })
+  assert.equal(ok.status, 200)
+  assert.equal((await ok.json()).store.prefs.pdfLayout, 'paged')
+  const bad = await call('/dsh-reader-live/api/mutate?sessionId=s1', {
+    method: 'POST',
+    body: JSON.stringify({ op: 'prefs/set', prefs: { pdfLayout: 'wide' } }),
+  })
+  assert.equal(bad.status, 400)
+  const after = (await (await call('/dsh-reader-live/api/store?sessionId=s1')).json()).store
+  assert.equal(after.prefs.pdfLayout, 'paged')
+})
+
 test('prefs/set rejects values outside the allowed range', async (t) => {
   const { call } = await setup(t)
   const res = await call('/dsh-reader-live/api/mutate?sessionId=s1', {

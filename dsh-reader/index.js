@@ -688,6 +688,10 @@ function applyPrefs(store, patch) {
   if ('pdfSpread' in patch) {
     next.pdfSpread = Boolean(patch.pdfSpread)
   }
+  if ('pdfLayout' in patch) {
+    if (!['scroll', 'paged'].includes(patch.pdfLayout)) throw httpError(400, 'invalid pdfLayout')
+    next.pdfLayout = patch.pdfLayout
+  }
   if ('theme' in patch) {
     if (!['system', 'light', 'dark', 'sepia'].includes(patch.theme)) throw httpError(400, 'invalid theme')
     next.theme = patch.theme

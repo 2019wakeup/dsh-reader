@@ -22,8 +22,12 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASELINE = path.join(here, 'visual', 'baseline')
 
 const UPDATE = process.env.VISUAL_UPDATE === '1'
-const DEMOS = ['示例-分布式系统阅读.md', '示例-Markdown语法.md', '示例-分布式系统.epub', '示例-分布式系统.pdf', '示例-Word文档.docx']
+// Optional auth cookie for standalone `dsh web` hosts, which require the
+// token-exchange cookie set by `GET /?token=...`. Desktop hosts don't need it.
+const AUTH_COOKIE = process.env.DSH_COOKIE || ''
+const DEMOS = ['示例-分布式系统阅读.md', '示例-Markdown语法.md', '示例-分布式系统.epub', '示例-分布式系统.pdf', '示例-连续滚动多页.pdf', '示例-Word文档.docx']
 const DOCX_DEMO = '示例-Word文档.docx'
+const MULTIPAGE_PDF = '示例-连续滚动多页.pdf'
 
 function docxZip(entries) {
   const enc = new TextEncoder()
@@ -106,6 +110,63 @@ async function ensureDocxDemo() {
   )
 }
 
+// A deterministic eight-page PDF for the continuous-scroll checks: every page
+// carries its own number so the page input / text layer can be verified.
+function multiPagePdf() {
+  const pageW = 612
+  const pageH = 792
+  const count = 8
+  const objects = []
+  const add = (body) => {
+    objects.push(body)
+    return objects.length
+  }
+  const catalogId = add('')
+  const pagesId = add('')
+  const fontId = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  const contentIds = []
+  for (let i = 1; i <= count; i += 1) {
+    const stream =
+      `BT /F1 24 Tf 72 720 Td (Page ${i} heading) Tj ET\n` +
+      `BT /F1 14 Tf 72 680 Td (Continuous scroll PDF page number ${i}.) Tj ET\n` +
+      `BT /F1 14 Tf 72 650 Td (This page has enough text to select and explain.) Tj ET\n` +
+      `BT /F1 14 Tf 72 620 Td (Reading line anchor test page ${i}.) Tj ET\n`
+    contentIds.push(add(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`))
+  }
+  const pageIds = []
+  for (let i = 0; i < count; i += 1) {
+    pageIds.push(
+      add(
+        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`,
+      ),
+    )
+  }
+  objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`
+  objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => id + ' 0 R').join(' ')}] /Count ${count} >>`
+  let pdf = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'
+  const offsets = [0]
+  objects.forEach((body, index) => {
+    offsets[index + 1] = pdf.length
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`
+  })
+  const xrefAt = pdf.length
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (let i = 1; i <= objects.length; i += 1) pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n'
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`
+  return Buffer.from(pdf, 'latin1')
+}
+
+async function ensureMultiPagePdf() {
+  const target = path.join(workspace, MULTIPAGE_PDF)
+  try {
+    await fs.access(target)
+    return
+  } catch {
+    /* generate below */
+  }
+  await fs.writeFile(target, multiPagePdf())
+}
+
 const results = []
 function record(name, pass, detail) {
   results.push({ name, pass, detail })
@@ -113,7 +174,7 @@ function record(name, pass, detail) {
 }
 
 async function dshJson(url) {
-  const response = await fetch(DSH + url)
+  const response = await fetch(DSH + url, AUTH_COOKIE ? { headers: { cookie: AUTH_COOKIE } } : undefined)
   if (!response.ok) throw new Error(`DSH ${url} -> ${response.status}`)
   return response.json()
 }
@@ -126,6 +187,7 @@ async function buildFixtures() {
   for (const entry of entries) {
     const response = await fetch(
       `${DSH}/dsh-reader-live/api/file?sessionId=${encodeURIComponent(SESSION)}&path=${encodeURIComponent(entry.path)}`,
+      AUTH_COOKIE ? { headers: { cookie: AUTH_COOKIE } } : undefined,
     )
     const bytes = new Uint8Array(await response.arrayBuffer())
     fingerprints[entry.name] = response.headers.get('x-doc-fingerprint') || docFingerprint(bytes)
@@ -328,6 +390,8 @@ async function startServer(fixtures, harnessCode) {
           method: req.method,
           headers: (() => {
             const headers = { ...req.headers, host: `127.0.0.1:${DSH_PORT}` }
+            if (AUTH_COOKIE) headers.cookie = AUTH_COOKIE
+            if (headers.origin) headers.origin = `http://127.0.0.1:${DSH_PORT}`
             delete headers['accept-encoding']
             return headers
           })(),
@@ -428,6 +492,7 @@ function requireSync(file) {
 async function main() {
   await fs.mkdir(BASELINE, { recursive: true })
   await ensureDocxDemo()
+  await ensureMultiPagePdf()
   const fixtures = await buildFixtures()
   const harnessCode = await makeHarness()
   const server = await startServer(fixtures, harnessCode)
@@ -654,6 +719,11 @@ async function main() {
       .then((handle) => handle.jsonValue())
       .catch(() => null)
     record('concept card renders markdown table and KaTeX', Boolean(richCard), JSON.stringify(richCard))
+    // KaTeX styles arrive asynchronously; wait for the inlined stylesheet so the
+    // screenshot records rendered math instead of the unstyled fallback text.
+    await page
+      .waitForFunction(() => Boolean(document.querySelector('style[data-reader-katex]')), { timeout: 5000 })
+      .catch(() => {})
     await new Promise((resolve) => setTimeout(resolve, 300))
     const card = await page.evaluate(() => {
       const node = document.querySelector('.rd-card')
@@ -1676,17 +1746,26 @@ async function main() {
 
     // Selecting text on a PDF page used to throw before the explain request:
     // app.js called pdfPageFromRange, and that helper did not exist.
-    await page.evaluate(() => {
-      const span = [...document.querySelectorAll('.rd-text-layer span')].find(
-        (node) => (node.textContent || '').trim().length >= 2,
+    // The text layer is rebuilt while the PDF redraws, so retry inside
+    // waitForFunction until a span is actually there.
+    await page
+      .waitForFunction(
+        () => {
+          const span = [...document.querySelectorAll('.rd-text-layer span')].find(
+            (node) => (node.textContent || '').trim().length >= 2,
+          )
+          if (!span) return false
+          const range = document.createRange()
+          range.selectNodeContents(span)
+          const selection = window.getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+          return true
+        },
+        { timeout: 8000 },
       )
-      const range = document.createRange()
-      range.selectNodeContents(span)
-      const selection = window.getSelection()
-      selection.removeAllRanges()
-      selection.addRange(range)
-      span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
-    })
+      .catch(() => {})
     const pdfMenu = await page.waitForSelector('.rd-mini', { timeout: 8000 }).then(() => true).catch(() => false)
     const pdfExplain = pdfMenu ? await clickAny('.rd-mini button', ['解释']) : false
     const pdfCard = await page
@@ -1766,6 +1845,144 @@ async function main() {
     } else {
       record('pdf source block locates on the page', false, 'translation drawer did not open')
     }
+
+    // Continuous PDF scroll: an eight-page fixture exercises slot layout,
+    // virtualization and the scroll-derived page number.
+    await clickAny('.rd-toolbar button', ['←'])
+    await page.waitForSelector('.rd-library', { timeout: 8000 })
+    const scrollEntry = await page.evaluate((name) => {
+      const row = [...document.querySelectorAll('.rd-entry')].find((node) => node.textContent.includes(name))
+      if (!row) return false
+      row.click()
+      return true
+    }, MULTIPAGE_PDF)
+    const scrollReady = await page
+      .waitForFunction(
+        () => {
+          const slots = document.querySelectorAll('.rd-pdf-scroll > *')
+          const canvas = document.querySelector('.rd-pdf-page canvas')
+          return slots.length === 8 && canvas && canvas.width > 0 ? true : null
+        },
+        { timeout: 30000 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    const scrollInitial = await page.evaluate(() => ({
+      slots: document.querySelectorAll('.rd-pdf-scroll > *').length,
+      mounted: [...document.querySelectorAll('.rd-pdf-page')].map((node) => Number(node.dataset.page)),
+      page: document.querySelector('.rd-page-input')?.value,
+    }))
+    record(
+      'pdf scroll layout has one slot per page',
+      scrollEntry && scrollReady && scrollInitial.slots === 8 && scrollInitial.page === '1',
+      JSON.stringify(scrollInitial),
+    )
+    record(
+      'pdf scroll virtualizes off-screen pages',
+      scrollInitial.mounted.length > 0 && scrollInitial.mounted.length <= 4,
+      `mounted ${scrollInitial.mounted.join(',')}`,
+    )
+    // Let the initial anchor restore (two rAFs after real page sizes load)
+    // finish before driving the scroll position, otherwise it races us back
+    // to the top.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    await page.evaluate(() => {
+      const main = document.querySelector('.rd-main')
+      const slot = document.querySelectorAll('.rd-pdf-scroll > *')[4]
+      const rect = slot.getBoundingClientRect()
+      const mainRect = main.getBoundingClientRect()
+      const previous = main.style.scrollBehavior
+      main.style.scrollBehavior = 'auto'
+      main.scrollTop = main.scrollTop + rect.top - mainRect.top - 60
+      main.style.scrollBehavior = previous
+    })
+    await page
+      .waitForFunction(() => document.querySelector('.rd-page-input')?.value === '5', { timeout: 8000 })
+      .catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const scrollPaged = await page.evaluate(() => ({
+      page: document.querySelector('.rd-page-input')?.value,
+      mounted: [...document.querySelectorAll('.rd-pdf-page')].map((node) => Number(node.dataset.page)),
+      canvasCount: document.querySelectorAll('.rd-pdf-page canvas').length,
+    }))
+    record(
+      'pdf scrolling derives the current page',
+      scrollPaged.page === '5' && scrollPaged.mounted.includes(5),
+      JSON.stringify(scrollPaged),
+    )
+    await shot('08b-pdf-scroll')
+    // Jump through the page input: the target slot scrolls into view.
+    await page.evaluate(() => {
+      const input = document.querySelector('.rd-page-input')
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(input, '2')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await page.focus('.rd-page-input')
+    await page.keyboard.press('Enter')
+    const jumpedInView = await page
+      .waitForFunction(
+        () => {
+          const page = document.querySelector('.rd-pdf-page[data-page="2"]')
+          if (!page) return false
+          const rect = page.getBoundingClientRect()
+          return rect.top >= -4 && rect.top <= 80
+        },
+        { timeout: 8000 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    record('pdf page jump scrolls to the target page', jumpedInView, '')
+    // Settings still offer the paged layout, and switching back keeps the page.
+    await clickAny('.rd-toolbar button', ['设置', 'Settings'])
+    await page.waitForSelector('.rd-drawer select', { timeout: 8000 })
+    const layoutOption = await page.evaluate(() =>
+      [...document.querySelectorAll('.rd-drawer select')].some((select) =>
+        [...select.options].some((option) => option.value === 'paged'),
+      ),
+    )
+    record('pdf layout setting offers scroll and paged', layoutOption, '')
+    await page.evaluate(() => {
+      const select = [...document.querySelectorAll('.rd-drawer select')].find((node) =>
+        [...node.options].some((option) => option.value === 'paged'),
+      )
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+      setter.call(select, 'paged')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    const pagedMode = await page.evaluate(() => ({
+      scroll: Boolean(document.querySelector('.rd-pdf-scroll')),
+      pages: [...document.querySelectorAll('.rd-pdf-page')].map((node) => node.dataset.page),
+      pageInput: document.querySelector('.rd-page-input')?.value,
+      top: document.querySelector('.rd-main')?.scrollTop,
+    }))
+    record(
+      'paged layout still renders a single page',
+      !pagedMode.scroll && pagedMode.pages.length === 1,
+      JSON.stringify(pagedMode),
+    )
+    await page.evaluate(() => {
+      const select = [...document.querySelectorAll('.rd-drawer select')].find((node) =>
+        [...node.options].some((option) => option.value === 'scroll'),
+      )
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+      setter.call(select, 'scroll')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    const backToScroll = await page.evaluate(() => ({
+      scroll: Boolean(document.querySelector('.rd-pdf-scroll')),
+      page: document.querySelector('.rd-page-input')?.value,
+      top: document.querySelector('.rd-main')?.scrollTop,
+    }))
+    record(
+      'switching back to scroll keeps the page',
+      backToScroll.scroll && backToScroll.page === '2',
+      JSON.stringify(backToScroll),
+    )
+    await clickAny('.rd-drawer-head button', ['×'])
+    await page.waitForSelector('.rd-pdf-scroll', { timeout: 8000 }).catch(() => {})
 
     await clickAny('.rd-toolbar button', ['←'])
     await page.waitForSelector('.rd-library', { timeout: 8000 })
