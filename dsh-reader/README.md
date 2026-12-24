@@ -127,9 +127,9 @@ dsh plugin --profile web add ./dsh-reader
 ## 开发
 
 ```bash
-node --test test/*.test.mjs     # 单元与冒烟测试（569 条）
+node --test test/*.test.mjs     # 单元与冒烟测试（581 条）
 node eval/run.mjs               # 产品级 eval（22 项）
-node eval/visual.mjs            # 视觉 eval（无头 Chrome，184 项检查 + 22 张像素基线）
+node eval/visual.mjs            # 视觉 eval（无头 Chrome，192 项检查 + 23 张像素基线）
 node eval/motion.mjs            # 动效 eval（无头 Chrome，16 项）
 node eval/layout-host.mjs       # 宿主布局探针（6 项）
 node scripts/build-client.mjs   # 由 src/client/*.js 生成 client.js
