@@ -1467,7 +1467,6 @@ const ZH = {
   'label.chatSubtitle': '与当前会话同步',
   'label.chatShowAll': '显示全部',
   'label.chatCollapse': '只看最近',
-  'label.chatJump': '在对话页打开',
   'label.chatBackToBottom': '回到底部',
   'label.chatBusy': '生成中…',
   'label.chatUnread': '有新回答',
@@ -1830,7 +1829,6 @@ const EN = {
   'label.chatSubtitle': 'Synced with this session',
   'label.chatShowAll': 'Show all',
   'label.chatCollapse': 'Recent only',
-  'label.chatJump': 'Open in conversation',
   'label.chatBackToBottom': 'Back to bottom',
   'label.chatBusy': 'Generating…',
   'label.chatUnread': 'New answer',
@@ -7539,7 +7537,7 @@ function isNearBottom(metrics, threshold = 40) {
 /**
  * @param {{t?: (key: string) => string, doc?: object|null, position?: object|null,
  *          useChat?: Function, useInput?: Function, useSession?: Function,
- *          openView?: Function, onClose?: Function}} props
+ *          onClose?: Function}} props
  */
 function ReaderChatPanel(props) {
   const safeProps = props || {}
@@ -8260,16 +8258,6 @@ function IconHistory() {
   )
 }
 
-function IconExternal() {
-  return h(
-    'svg',
-    { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-    h('path', { d: 'M14 5h5v5' }),
-    h('path', { d: 'M19 5l-7 7' }),
-    h('path', { d: 'M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10' }),
-  )
-}
-
 function PdfPageView(props) {
   const { doc, page, zoom, annotations, concepts, contentRef } = props
   const canvasRef = React.useRef(null)
@@ -8369,7 +8357,7 @@ function PdfPane(props) {
   )
 }
 
-const READER_VERSION = '0.16.6'
+const READER_VERSION = '0.17.0'
 
 class ReaderBoundary extends React.Component {
   constructor(props) {
@@ -13338,7 +13326,6 @@ function ReaderView(props) {
         useChat: props.useChat,
         useInput: props.useInput,
         useSession: props.useSession,
-        openView: props.openView,
       })
     }
     // The drawer no longer has an “all” view, so the title must count what the
@@ -13355,6 +13342,9 @@ function ReaderView(props) {
       chat: t('tab.chat'),
       settings: t('label.settings'),
     }
+    // DSH 0.3 moved view switching behind focus-aware openView(); the old
+    // openView('chat', '') call is a silent no-op there, so the drawer header
+    // keeps only the history toggle and no longer offers a conversation jump.
     const chatActions =
       drawer === 'chat'
         ? [
@@ -13371,21 +13361,7 @@ function ReaderView(props) {
               },
               h(IconHistory),
             ),
-            typeof props.openView === 'function'
-              ? h(
-                  'button',
-                  {
-                    key: 'chat-open-view',
-                    className: 'rd-btn ghost rd-icon-btn rd-drawer-head-btn',
-                    'data-chat-action': 'open-view',
-                    'aria-label': t('label.chatJump'),
-                    title: t('label.chatJump'),
-                    onClick: () => props.openView('chat', ''),
-                  },
-                  h(IconExternal),
-                )
-              : null,
-          ].filter(Boolean)
+          ]
         : null
     return renderDrawerShell(titles[drawer], body, {
       wide: drawer === 'guide' && guideView === 'map',

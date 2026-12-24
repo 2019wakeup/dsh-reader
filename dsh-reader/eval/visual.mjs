@@ -654,6 +654,11 @@ async function main() {
       .then((handle) => handle.jsonValue())
       .catch(() => null)
     record('concept card renders markdown table and KaTeX', Boolean(richCard), JSON.stringify(richCard))
+    // KaTeX styles arrive asynchronously; wait for the inlined stylesheet so the
+    // screenshot records rendered math instead of the unstyled fallback text.
+    await page
+      .waitForFunction(() => Boolean(document.querySelector('style[data-reader-katex]')), { timeout: 5000 })
+      .catch(() => {})
     await new Promise((resolve) => setTimeout(resolve, 300))
     const card = await page.evaluate(() => {
       const node = document.querySelector('.rd-card')
@@ -1997,7 +2002,7 @@ async function main() {
 
     // In-reader conversation panel (spec 2026-11-23 §5). The harness fakes the
     // standard conversation.view props: useChat / useInput / useSession /
-    // inputActions / openView, plus window.__chatPush for live messages.
+    // inputActions, plus window.__chatPush for live messages.
     const chatOpened = await clickAny('.rd-toolbar button', ['对话', 'Chat'])
     const chatPanelReady = await page
       .waitForSelector('.rd-chat', { timeout: 8000 })
@@ -2067,20 +2072,6 @@ async function main() {
       JSON.stringify(processFold),
     )
     await shot('16-chat-panel')
-
-    const jumpClicked = await page.evaluate(() => {
-      const button = document.querySelector('[data-chat-action="open-view"]')
-      if (!button) return false
-      button.click()
-      return true
-    })
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    const openedView = await page.evaluate(() => window.__openedView)
-    record(
-      'open chat page delegates to openView',
-      jumpClicked && Boolean(openedView) && openedView.view === 'chat' && openedView.focus === '',
-      JSON.stringify(openedView),
-    )
 
     const chatWidthBefore = await page.$eval('.rd-drawer', (node) => Math.round(node.getBoundingClientRect().width))
     const chatResizer = await page.$eval('.rd-drawer-resizer', (node) => {

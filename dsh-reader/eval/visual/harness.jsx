@@ -333,9 +333,6 @@ async function main() {
       useInput: useInputSelector,
       useSession: useSessionSelector,
       inputActions,
-      openView: (view, focus) => {
-        window.__openedView = { view, focus }
-      },
       viewRequest: null,
       completeViewRequest: () => {},
     }),

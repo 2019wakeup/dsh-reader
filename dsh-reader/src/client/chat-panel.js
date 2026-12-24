@@ -388,7 +388,7 @@ export function isNearBottom(metrics, threshold = 40) {
 /**
  * @param {{t?: (key: string) => string, doc?: object|null, position?: object|null,
  *          useChat?: Function, useInput?: Function, useSession?: Function,
- *          openView?: Function, onClose?: Function}} props
+ *          onClose?: Function}} props
  */
 export function ReaderChatPanel(props) {
   const safeProps = props || {}

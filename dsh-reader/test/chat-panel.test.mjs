@@ -56,7 +56,6 @@ function panelProps(overrides = {}) {
     useChat: useChatOf(makeChat([])),
     useInput: useInputOf('plain'),
     useSession: useSessionOf(false),
-    openView: () => {},
     onClose: () => {},
     ...overrides,
   }
@@ -437,7 +436,6 @@ function readerChatProps(options = {}) {
       useInput: (selector) => selector({ phase: 'plain', draft: '', draftRev: 0 }),
       useSession: (selector) => selector({ running: false, removed: false, subagent: null }),
       inputActions,
-      openView: () => {},
     },
   }
 }
@@ -657,30 +655,16 @@ test('inputActions 缺失时浮层不显示问 AI', async (ctx) => {
   assert.match(container.querySelector('.rd-mini').textContent, /解释/)
 })
 
-test('对话抽屉标题行的按钮把对话页打开', async (ctx) => {
-  const calls = []
+test('DSH 0.3 下对话抽屉标题行只保留历史按钮', async (ctx) => {
   const fixture = readerChatProps()
+  // Even if a host still hands over openView, the drawer must not render the
+  // old jump button: DSH 0.3 made openView('chat', '') a silent no-op.
   const { container } = await mountReader(ctx, {
     ...fixture.props,
-    openView: (view, focus) => calls.push({ view, focus }),
+    openView: () => {
+      throw new Error('openView must not be called')
+    },
   })
-  const chatButton = toolbarButton(container, ['对话', 'Chat'])
-  await act(async () => {
-    chatButton.dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
-  })
-  assert.ok(await waitFor(() => container.querySelector('.rd-chat')), 'chat panel rendered')
-  const button = container.querySelector('.rd-drawer-head-actions [data-chat-action="open-view"]')
-  assert.ok(button, 'open-in-conversation button lives in the drawer header')
-  assert.match(button.getAttribute('aria-label') || '', /在对话页打开|Open in conversation/)
-  await act(async () => {
-    button.dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
-  })
-  assert.deepEqual(calls, [{ view: 'chat', focus: '' }])
-})
-
-test('openView 缺失时标题行只保留历史按钮', async (ctx) => {
-  const fixture = readerChatProps()
-  const { container } = await mountReader(ctx, { ...fixture.props, openView: undefined })
   const chatButton = toolbarButton(container, ['对话', 'Chat'])
   await act(async () => {
     chatButton.dispatchEvent(new win.MouseEvent('click', { bubbles: true }))
