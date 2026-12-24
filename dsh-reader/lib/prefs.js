@@ -6,6 +6,7 @@ export function defaultPrefs() {
     hoverDelay: 150,
     cardTrigger: 'hover',
     pdfSpread: false,
+    pdfLayout: 'scroll',
     pageKeys: 'arrows',
     model: null,
     drawerWidth: 320,

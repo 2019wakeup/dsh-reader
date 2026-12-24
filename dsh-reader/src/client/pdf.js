@@ -34,7 +34,43 @@ export async function pdfOpen(bytes) {
     standardFontDataUrl: assets + 'standard_fonts/',
     wasmUrl: assets + 'wasm/',
   }).promise
-  return { pdfjs, doc, numPages: doc.numPages }
+  let firstSize = null
+  try {
+    const first = await doc.getPage(1)
+    const viewport = first.getViewport({ scale: 1 })
+    firstSize = { width: viewport.width, height: viewport.height }
+  } catch {
+    /* page 1 missing or malformed; layout falls back to A4 */
+  }
+  return { pdfjs, doc, numPages: doc.numPages, firstSize }
+}
+
+const sizeCache = new WeakMap()
+
+/**
+ * Page sizes (in PDF points, scale 1) for every page. Continuous-scroll
+ * layout needs the height of each slot before a page renders, so the geometry
+ * is stable from the first frame instead of shifting when canvases arrive.
+ * Missing/broken pages resolve to null; callers fall back to A4.
+ */
+export async function pdfPageSizes(pdf) {
+  if (!pdf) return []
+  if (sizeCache.has(pdf)) return sizeCache.get(pdf)
+  const pending = (async () => {
+    const list = []
+    for (let number = 1; number <= pdf.numPages; number += 1) {
+      try {
+        const page = await pdf.doc.getPage(number)
+        const viewport = page.getViewport({ scale: 1 })
+        list.push({ width: viewport.width, height: viewport.height })
+      } catch {
+        list.push(null)
+      }
+    }
+    return list
+  })()
+  sizeCache.set(pdf, pending)
+  return pending
 }
 
 export async function pdfRenderPage(pdf, pageNumber, canvas, layer, scale, onTask) {

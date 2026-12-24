@@ -1389,6 +1389,9 @@ const ZH = {
   'label.theme': '阅读主题',
   'label.recentSent': '最近发送',
   'label.pdfSpread': 'PDF 双页',
+  'label.pdfLayout': 'PDF 阅读方式',
+  'pdfLayout.scroll': '连续滚动',
+  'pdfLayout.paged': '翻页',
   'label.pageKeys': '翻页键',
   'keys.arrows': '方向键 / 空格',
   'keys.jk': '方向键 + J/K',
@@ -1748,6 +1751,9 @@ const EN = {
   'label.theme': 'Reading theme',
   'label.recentSent': 'Recently sent',
   'label.pdfSpread': 'PDF two-page view',
+  'label.pdfLayout': 'PDF layout',
+  'pdfLayout.scroll': 'Continuous scroll',
+  'pdfLayout.paged': 'Paged',
   'label.pageKeys': 'Page keys',
   'keys.arrows': 'Arrows / space',
   'keys.jk': 'Arrows + J/K',
@@ -2330,7 +2336,10 @@ const READER_CSS = `
 .rd-toast .rd-btn{margin-left:10px;height:24px}
 .rd-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:95;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:8px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .rd-pdf{display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 12px 60px}
-.rd-pdf-page{position:relative;box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff}
+.rd-pdf-page{position:relative;box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;flex:0 0 auto}
+.rd-pdf-scroll{position:relative;min-height:100%;box-sizing:border-box}
+.rd-pdf-placeholder{flex:0 0 auto;border-radius:3px;background:rgba(127,127,127,.06)}
+.rd-pdf-scroll .rd-pdf-page canvas{max-width:none}
 .rd-pdf-page canvas{display:block;max-width:100%}
 .rd-text-layer{position:absolute;inset:0;overflow:hidden;line-height:1;opacity:1}
 .rd-text-layer span{position:absolute;color:transparent;white-space:pre;cursor:text;transform-origin:0 0}
@@ -4236,7 +4245,43 @@ async function pdfOpen(bytes) {
     standardFontDataUrl: assets + 'standard_fonts/',
     wasmUrl: assets + 'wasm/',
   }).promise
-  return { pdfjs, doc, numPages: doc.numPages }
+  let firstSize = null
+  try {
+    const first = await doc.getPage(1)
+    const viewport = first.getViewport({ scale: 1 })
+    firstSize = { width: viewport.width, height: viewport.height }
+  } catch {
+    /* page 1 missing or malformed; layout falls back to A4 */
+  }
+  return { pdfjs, doc, numPages: doc.numPages, firstSize }
+}
+
+const sizeCache = new WeakMap()
+
+/**
+ * Page sizes (in PDF points, scale 1) for every page. Continuous-scroll
+ * layout needs the height of each slot before a page renders, so the geometry
+ * is stable from the first frame instead of shifting when canvases arrive.
+ * Missing/broken pages resolve to null; callers fall back to A4.
+ */
+async function pdfPageSizes(pdf) {
+  if (!pdf) return []
+  if (sizeCache.has(pdf)) return sizeCache.get(pdf)
+  const pending = (async () => {
+    const list = []
+    for (let number = 1; number <= pdf.numPages; number += 1) {
+      try {
+        const page = await pdf.doc.getPage(number)
+        const viewport = page.getViewport({ scale: 1 })
+        list.push({ width: viewport.width, height: viewport.height })
+      } catch {
+        list.push(null)
+      }
+    }
+    return list
+  })()
+  sizeCache.set(pdf, pending)
+  return pending
 }
 
 async function pdfRenderPage(pdf, pageNumber, canvas, layer, scale, onTask) {
@@ -4497,6 +4542,164 @@ async function pdfPageBlocks(pdf, pageNumber) {
     }
   }
   return blocks.map((block, index) => ({ id: `pg${pageNumber}-${index}`, ...block }))
+}
+
+
+/**
+ * Geometry helpers for the two PDF layouts:
+ *
+ *  - "paged": the original single page / two-page spread view.
+ *  - "scroll": every page lives in one vertical column (A4-ish slots), with
+ *    virtualization on top. This module only computes numbers; React handles
+ *    rendering and DOM measuring. Keeping the math pure makes the scroll
+ *    behaviour (current page, zoom anchor, restore position) testable without
+ *    a browser.
+ */
+
+const PDF_LAYOUT = {
+  gap: 14,
+  padTop: 22,
+  padBottom: 60,
+  /** Where in the viewport we consider the "reading line". */
+  anchorRatio: 0.35,
+}
+
+/** A4 in PDF points; used until real page sizes are known. */
+const PDF_FALLBACK_SIZE = { width: 595.28, height: 841.89 }
+
+function pdfLayoutMode(prefs) {
+  return prefs && prefs.pdfLayout === 'paged' ? 'paged' : 'scroll'
+}
+
+/** Normalize an array of page sizes into exactly numPages entries. */
+function pdfSizeList(sizes, numPages, fallback = PDF_FALLBACK_SIZE) {
+  const count = Math.max(0, Math.floor(Number(numPages) || 0))
+  const list = new Array(count)
+  const base = fallback || PDF_FALLBACK_SIZE
+  for (let index = 0; index < count; index += 1) {
+    const size = sizes && sizes[index]
+    const width = Number(size && size.width)
+    const height = Number(size && size.height)
+    list[index] = {
+      width: width > 0 ? width : base.width,
+      height: height > 0 ? height : base.height,
+    }
+  }
+  return list
+}
+
+/**
+ * Lay out all pages vertically at `zoom`.
+ * @param {{numPages:number, sizes?:Array<{width:number,height:number}>, zoom?:number}} input
+ * @returns {{slots:Array<{page:number,top:number,height:number,width:number}>, totalHeight:number}}
+ */
+function pdfLayoutGeometry(input) {
+  const numPages = Math.max(0, Math.floor(Number(input && input.numPages) || 0))
+  const zoom = Number(input && input.zoom) > 0 ? Number(input.zoom) : 1
+  const sizes = pdfSizeList(input && input.sizes, numPages)
+  const slots = []
+  let top = PDF_LAYOUT.padTop
+  for (let index = 0; index < numPages; index += 1) {
+    const size = sizes[index]
+    const width = size.width * zoom
+    const height = size.height * zoom
+    slots.push({ page: index + 1, top, height, width })
+    top += height + PDF_LAYOUT.gap
+  }
+  const totalHeight = Math.max(
+    PDF_LAYOUT.padTop + PDF_LAYOUT.padBottom,
+    top - PDF_LAYOUT.gap + PDF_LAYOUT.padBottom,
+  )
+  return { slots, totalHeight }
+}
+
+function pdfClamp(value, min, max) {
+  return Math.min(max, Math.max(min, value))
+}
+
+/** Scroll offset that puts the top of `pageNumber` at the top of the viewport. */
+function pdfScrollTopForPage(geometry, pageNumber) {
+  const slots = (geometry && geometry.slots) || []
+  if (!slots.length) return 0
+  const index = pdfClamp(Math.round(Number(pageNumber) || 1) - 1, 0, slots.length - 1)
+  if (index === 0) return 0
+  return Math.max(0, slots[index].top - PDF_LAYOUT.padTop)
+}
+
+/**
+ * The page whose slot owns the viewport reading line and the fraction down
+ * that page where the line sits (0..1).
+ * @returns {{page:number, fraction:number}}
+ */
+function pdfAnchorAt(geometry, scrollTop, viewportHeight) {
+  const slots = (geometry && geometry.slots) || []
+  if (!slots.length) return { page: 1, fraction: 0 }
+  const top = Math.max(0, Number(scrollTop) || 0)
+  const view = Math.max(1, Number(viewportHeight) || 0)
+  const line = top + view * PDF_LAYOUT.anchorRatio
+  for (let index = 0; index < slots.length; index += 1) {
+    const slot = slots[index]
+    if (line < slot.top + slot.height) {
+      const fraction = slot.height > 0 ? pdfClamp((line - slot.top) / slot.height, 0, 1) : 0
+      return { page: slot.page, fraction }
+    }
+  }
+  const last = slots[slots.length - 1]
+  return { page: last.page, fraction: 1 }
+}
+
+/**
+ * Scroll offset that puts an anchor (page + fraction) back on the viewport
+ * reading line. Used for zoom and for restoring a saved position.
+ */
+function pdfScrollTopForAnchor(geometry, anchor, viewportHeight, ratio = PDF_LAYOUT.anchorRatio) {
+  const slots = (geometry && geometry.slots) || []
+  if (!slots.length) return 0
+  const page = pdfClamp(Math.round(Number(anchor && anchor.page) || 1), 1, slots.length)
+  const slot = slots[page - 1]
+  const fraction = pdfClamp(Number(anchor && anchor.fraction) || 0, 0, 1)
+  const view = Math.max(1, Number(viewportHeight) || 0)
+  return Math.max(0, slot.top + slot.height * fraction - view * ratio)
+}
+
+/** Page number at the reading line (convenience wrapper). */
+function pdfCurrentPage(geometry, scrollTop, viewportHeight) {
+  return pdfAnchorAt(geometry, scrollTop, viewportHeight).page
+}
+
+/**
+ * Inclusive page range intersecting the viewport extended by `overscan`
+ * viewport heights on both sides.
+ * @returns {{start:number, end:number}}
+ */
+function pdfVisibleRange(geometry, scrollTop, viewportHeight, overscan = 1) {
+  const slots = (geometry && geometry.slots) || []
+  if (!slots.length) return { start: 1, end: 0 }
+  const top = Math.max(0, Number(scrollTop) || 0)
+  const view = Math.max(1, Number(viewportHeight) || 0)
+  const margin = view * Math.max(0, Number(overscan) || 0)
+  const from = top - margin
+  const to = top + view + margin
+  let start = slots.length
+  let end = 1
+  for (const slot of slots) {
+    const bottom = slot.top + slot.height
+    if (bottom < from || slot.top > to) continue
+    if (slot.page < start) start = slot.page
+    if (slot.page > end) end = slot.page
+  }
+  if (start > end) {
+    const page = pdfAnchorAt(geometry, top, view).page
+    start = page
+    end = page
+  }
+  return { start, end }
+}
+
+/** Viewport height for layout math (falls back when the DOM reports 0). */
+function viewportHeightOf(scroller, fallback = 800) {
+  const height = scroller && Number(scroller.clientHeight)
+  return height > 0 ? height : fallback
 }
 
 
@@ -8271,7 +8474,7 @@ function IconExternal() {
 }
 
 function PdfPageView(props) {
-  const { doc, page, zoom, annotations, concepts, contentRef } = props
+  const { doc, page, zoom, annotations, concepts, contentRef, size } = props
   const canvasRef = React.useRef(null)
   const layerRef = React.useRef(null)
   const pageRef = React.useRef(null)
@@ -8308,12 +8511,14 @@ function PdfPageView(props) {
   }, [concepts])
 
   const marks = annotations.filter((annotation) => annotation.kind === 'pdf' && annotation.page === page)
+  const box = size ? { width: size.width + 'px', height: size.height + 'px' } : undefined
 
   return h(
     'div',
     {
       className: 'rd-pdf-page',
       'data-page': page,
+      style: box,
       ref: (node) => {
         pageRef.current = node
         if (contentRef) contentRef.current = node
@@ -8342,19 +8547,132 @@ function PdfPageView(props) {
 }
 
 function PdfPane(props) {
-  const { doc, page, zoom, annotations, concepts, contentRef, spread } = props
-  const pages = spread ? [page, page + 1].filter((number) => number <= doc.pdf.numPages) : [page]
+  const { doc, page, zoom, annotations, concepts, contentRef, spread, layout, geometry } = props
+  const mainRef = React.useRef(null)
+  const geometryRef = React.useRef(geometry)
+  geometryRef.current = geometry
+  const numPages = doc.pdf.numPages
+  const scrollMode = layout === 'scroll' && Boolean(geometry && geometry.slots && geometry.slots.length)
+  const paged = spread ? [page, page + 1].filter((number) => number <= numPages) : [page]
+  const [range, setRange] = React.useState({ start: 1, end: 1 })
+  const [pinned, setPinned] = React.useState([])
+
+  // Keeping every page touched by the current text selection mounted lets a
+  // drag-select span several pages: otherwise virtualization would unmount
+  // the page where the selection started and collapse the range mid-drag.
+  React.useEffect(() => {
+    if (!scrollMode) return undefined
+    const onSelection = () => {
+      const selection = window.getSelection ? window.getSelection() : null
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        setPinned((prev) => (prev.length ? [] : prev))
+        return
+      }
+      const numbers = new Set()
+      const addNode = (node) => {
+        const element = node && (node.nodeType === 1 ? node : node.parentElement)
+        const pageElement = element && element.closest ? element.closest('.rd-pdf-page') : null
+        const number = pageElement ? Number(pageElement.dataset.page) : NaN
+        if (Number.isFinite(number) && number > 0) numbers.add(number)
+      }
+      for (let index = 0; index < selection.rangeCount; index += 1) {
+        const selRange = selection.getRangeAt(index)
+        addNode(selRange.startContainer)
+        addNode(selRange.endContainer)
+        addNode(selRange.commonAncestorContainer)
+      }
+      setPinned((prev) => {
+        const next = [...numbers].sort((a, b) => a - b)
+        return prev.length === next.length && prev.every((value, index) => value === next[index]) ? prev : next
+      })
+    }
+    document.addEventListener('selectionchange', onSelection)
+    return () => document.removeEventListener('selectionchange', onSelection)
+  }, [scrollMode])
 
   React.useEffect(() => {
-    pdfPrefetch(doc.pdf, [page - 1, page + 1, page + 2, page + 3]).catch(() => {})
-  }, [doc, page])
-  return h(
-    'div',
-    { className: 'rd-main' },
-    h(
+    if (!scrollMode) return undefined
+    const main = mainRef.current
+    if (!main) return undefined
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const current = geometryRef.current
+      if (!current) return
+      const next = pdfVisibleRange(current, main.scrollTop, viewportHeightOf(main))
+      setRange((prev) => (prev && prev.start === next.start && prev.end === next.end ? prev : next))
+    }
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(update)
+    }
+    schedule()
+    main.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      main.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [scrollMode, doc, geometry])
+
+  const prefetchFrom = scrollMode ? page - 1 : page - 1
+  const prefetchTo = scrollMode ? page + 4 : page + 3
+  React.useEffect(() => {
+    const pages = []
+    for (let number = prefetchFrom; number <= prefetchTo; number += 1) pages.push(number)
+    pdfPrefetch(doc.pdf, pages).catch(() => {})
+  }, [doc, page, scrollMode])
+
+  let body
+  if (scrollMode) {
+    let start = Math.max(1, Math.min(range.start, page - 1))
+    let end = Math.min(numPages, Math.max(range.end, page + 1))
+    for (const number of pinned) {
+      if (number < start) start = number
+      if (number > end) end = number
+    }
+    const pinnedPages = new Set(pinned)
+    body = h(
       'div',
-      { className: 'rd-pdf' + (pages.length > 1 ? ' rd-pdf-spread' : '') },
-      pages.map((number, index) =>
+      {
+        className: 'rd-pdf rd-pdf-scroll',
+        ref: (node) => {
+          if (contentRef) contentRef.current = node
+        },
+        style: {
+          gap: PDF_LAYOUT.gap + 'px',
+          paddingTop: PDF_LAYOUT.padTop + 'px',
+          paddingBottom: PDF_LAYOUT.padBottom + 'px',
+        },
+      },
+      geometry.slots.map((slot) => {
+        const number = slot.page
+        if ((number < start || number > end) && !pinnedPages.has(number)) {
+          return h('div', {
+            key: number,
+            className: 'rd-pdf-placeholder',
+            'aria-hidden': 'true',
+            style: { width: slot.width + 'px', height: slot.height + 'px' },
+          })
+        }
+        return h(PdfPageView, {
+          key: number,
+          doc,
+          page: number,
+          zoom,
+          annotations,
+          concepts,
+          contentRef: null,
+          size: slot,
+        })
+      }),
+    )
+  } else {
+    body = h(
+      'div',
+      { className: 'rd-pdf' + (paged.length > 1 ? ' rd-pdf-spread' : '') },
+      paged.map((number, index) =>
         h(PdfPageView, {
           key: number,
           doc,
@@ -8365,8 +8683,10 @@ function PdfPane(props) {
           contentRef: index === 0 ? contentRef : null,
         }),
       ),
-    ),
-  )
+    )
+  }
+
+  return h('div', { className: 'rd-main', ref: mainRef }, body)
 }
 
 const READER_VERSION = '0.17.0-rc.1'
@@ -8435,6 +8755,9 @@ function ReaderView(props) {
   const [chapter, setChapter] = React.useState(0)
   const [page, setPage] = React.useState(1)
   const [zoom, setZoom] = React.useState(1.2)
+  const zoomRef = React.useRef(zoom)
+  zoomRef.current = zoom
+  const [pdfSizes, setPdfSizes] = React.useState(null)
   const [fontSize, setFontSize] = React.useState(18)
   const [drawer, setDrawer] = React.useState(null)
   const [menu, setMenu] = React.useState(null)
@@ -8510,10 +8833,19 @@ function ReaderView(props) {
   const pdfPageRef = React.useRef(page)
   const pdfTranslatingRef = React.useRef(false)
   const pdfPendingPageRef = React.useRef(null)
+  const pendingPdfAnchorRef = React.useRef(null)
+  const prevPdfLayoutRef = React.useRef(true)
+  const pdfGeometryRef = React.useRef(null)
   const [selectionTranslation, setSelectionTranslation] = React.useState(null)
   const card = topCard(cards)
   const prefs = store.prefs || {}
   const motionOn = motionEnabled(prefs)
+  const pdfScrollMode = pdfLayoutMode(prefs) === 'scroll'
+  const pdfGeometry = React.useMemo(
+    () => (doc && doc.ext === '.pdf' ? pdfLayoutGeometry({ numPages: doc.pdf.numPages, sizes: pdfSizes && pdfSizes.sizes, zoom }) : null),
+    [doc, pdfSizes, zoom],
+  )
+  pdfGeometryRef.current = pdfGeometry
 
   const contentRef = React.useRef(null)
   const rootRef = React.useRef(null)
@@ -8550,6 +8882,57 @@ function ReaderView(props) {
   }, [attachmentResolver])
 
   const docKey = doc ? doc.fingerprint || doc.path : null
+
+  // Continuous PDF layout: load every page's dimensions up front so slot
+  // heights never shift once a canvas finishes rendering. Until then the
+  // first page's size (or A4) is used as an estimate and the anchor is kept
+  // when the real sizes arrive.
+  const pdfDocIdentity = doc && doc.ext === '.pdf' ? doc.pdf.doc : null
+  React.useEffect(() => {
+    if (!pdfDocIdentity || !doc || doc.ext !== '.pdf') {
+      setPdfSizes(null)
+      return undefined
+    }
+    let cancelled = false
+    const numPages = doc.pdf.numPages
+    const first = doc.pdf.firstSize
+    const estimate = pdfSizeList(
+      null,
+      numPages,
+      first || PDF_FALLBACK_SIZE,
+    ).map(() => (first ? { width: first.width, height: first.height } : { ...PDF_FALLBACK_SIZE }))
+    setPdfSizes({ sizes: estimate, loaded: false })
+    pdfPageSizes(doc.pdf)
+      .then((list) => {
+        if (cancelled) return
+        const main = readingScroller()
+        const geometry = pdfGeometryRef.current
+        if (!pendingPdfAnchorRef.current && main && geometry) {
+          pendingPdfAnchorRef.current = {
+            anchor: pdfAnchorAt(geometry, main.scrollTop, viewportHeightOf(main)),
+          }
+        }
+        setPdfSizes({ sizes: list, loaded: true })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdfDocIdentity])
+
+  // When the reader switches from paged to continuous scroll, land on the
+  // page that was current rather than jumping back to the top.
+  React.useEffect(() => {
+    const previous = prevPdfLayoutRef.current
+    prevPdfLayoutRef.current = pdfScrollMode
+    if (!doc || doc.ext !== '.pdf' || previous === pdfScrollMode || !pdfScrollMode) return undefined
+    if (!pendingPdfAnchorRef.current) {
+      pendingPdfAnchorRef.current = { anchor: { page, fraction: 0 }, pageTop: true }
+    }
+    return undefined
+  }, [pdfScrollMode, doc, page])
+
   const concepts = React.useMemo(() => Object.values(store.concepts || {}), [store.concepts])
   // Highlighting, hover cards and the drawer only see the cards of the open
   // document: the same word may mean something different in another book.
@@ -9000,7 +9383,7 @@ function ReaderView(props) {
       event.preventDefault()
       const direction = event.deltaY < 0 ? 1 : -1
       if (doc.ext === '.pdf') {
-        setZoom((current) => Math.min(2.5, Math.max(0.6, +(current + direction * 0.15).toFixed(2))))
+        applyPdfZoom((current) => Math.min(2.5, Math.max(0.6, +(current + direction * 0.15).toFixed(2))))
       } else {
         const current = Number(prefs.fontSize) || 18
         changePrefs({ fontSize: Math.min(26, Math.max(14, current + direction)) })
@@ -9055,11 +9438,20 @@ function ReaderView(props) {
     guideView,
   }
 
+  const capturePdfAnchor = () => {
+    if (!doc || doc.ext !== '.pdf' || !pdfScrollMode) return null
+    const main = readingScroller()
+    const geometry = pdfGeometryRef.current
+    if (!main || !geometry) return null
+    return pdfAnchorAt(geometry, main.scrollTop, viewportHeightOf(main))
+  }
+
   const persistCurrentView = () => {
     const latest = latestViewRef.current
     if (!latest.sessionId || !latest.path) return
     const main = readingScroller()
     if (main) latestScrollRef.current = main.scrollTop
+    const anchor = capturePdfAnchor()
     writeSavedViewState(latest.sessionId, {
       path: latest.path,
       name: latest.name,
@@ -9068,6 +9460,7 @@ function ReaderView(props) {
       drawer: latest.drawer,
       guideView: latest.guideView,
       scrollTop: latestScrollRef.current,
+      ...(anchor ? { pdfAnchor: anchor } : {}),
       updatedAt: Date.now(),
     })
   }
@@ -9078,6 +9471,19 @@ function ReaderView(props) {
       return
     }
     if (doc.ext === '.pdf') {
+      if (pdfScrollMode) {
+        const pdfMain = readingScroller()
+        if (pdfMain) {
+          setReadingProgress(
+            scrollProgress({
+              scrollTop: pdfMain.scrollTop,
+              scrollHeight: pdfMain.scrollHeight,
+              clientHeight: pdfMain.clientHeight,
+            }),
+          )
+        }
+        return
+      }
       setReadingProgress(doc.pdf.numPages > 1 ? (page - 1) / (doc.pdf.numPages - 1) : 0)
       return
     }
@@ -9113,32 +9519,100 @@ function ReaderView(props) {
     pulseSoon('.rd-prose h1,.rd-prose h2,.rd-prose h3,.rd-prose > *')
   }
 
+  const pulsePdfPage = (pageNumber) => {
+    let attempts = 0
+    const tryPulse = () => {
+      const node = document.querySelector(`.rd-pdf-page[data-page="${pageNumber}"]`)
+      if (node) {
+        pulseElement(node, pulseOptions())
+        return
+      }
+      if (attempts++ < 90) requestAnimationFrame(tryPulse)
+    }
+    requestAnimationFrame(tryPulse)
+  }
+
+  const applyPdfZoom = (nextZoom) => {
+    const current = zoomRef.current
+    const value = typeof nextZoom === 'function' ? nextZoom(current) : nextZoom
+    const clamped = Math.min(2.5, Math.max(0.6, +Number(value).toFixed(2)))
+    if (clamped === current) return
+    if (doc && doc.ext === '.pdf' && pdfScrollMode) {
+      const main = readingScroller()
+      const geometry = pdfGeometryRef.current
+      if (main && geometry) {
+        pendingPdfAnchorRef.current = {
+          anchor: pdfAnchorAt(geometry, main.scrollTop, viewportHeightOf(main)),
+        }
+      }
+    }
+    setZoom(clamped)
+  }
+
   const jumpToPdfPage = (pageNumber) => {
     if (!Number.isFinite(pageNumber)) return
-    setPage(pageNumber)
-    pulseSoon(`.rd-pdf-page[data-page="${pageNumber}"]`)
+    const numPages = doc?.pdf?.numPages || pageNumber
+    const target = Math.min(numPages, Math.max(1, Math.round(pageNumber)))
+    if (doc && doc.ext === '.pdf' && pdfScrollMode) {
+      const main = readingScroller()
+      const geometry = pdfGeometryRef.current
+      if (main && geometry) {
+        const top = pdfScrollTopForPage(geometry, target)
+        const previous = main.style.scrollBehavior
+        main.style.scrollBehavior = 'auto'
+        main.scrollTop = top
+        main.style.scrollBehavior = previous
+      } else {
+        pendingPdfAnchorRef.current = { anchor: { page: target, fraction: 0 }, pageTop: true }
+      }
+      setPage(target)
+      pulsePdfPage(target)
+      return
+    }
+    setPage(target)
+    pulsePdfPage(target)
   }
 
   const focusPdfBlock = (block) => {
+    if (!block || !block.bbox) return
+    const match = /^pg(\d+)-/.exec(String(block.id || ''))
+    const targetPage = match ? Number(match[1]) : page
+    const appendRing = (target) => {
+      if (!target) return
+      const ring = document.createElement('div')
+      ring.className = 'rd-pdf-block-hl'
+      ring.style.left = `${block.bbox.x * 100}%`
+      ring.style.top = `${block.bbox.y * 100}%`
+      ring.style.width = `${block.bbox.w * 100}%`
+      ring.style.height = `${block.bbox.h * 100}%`
+      target.appendChild(ring)
+      // Scroll the ring, not the whole page: the page is already visible, while
+      // the highlighted paragraph can sit far below/above the viewport.
+      const reduceMotion = prefs.motion === 'off' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      requestAnimationFrame(() => {
+        scrollIntoViewCentered(ring, reduceMotion)
+      })
+      setTimeout(() => ring.remove(), 1800)
+    }
+    if (doc && doc.ext === '.pdf' && pdfScrollMode) {
+      jumpToPdfPage(targetPage)
+      let attempts = 0
+      const attach = () => {
+        const target = document.querySelector(`.rd-pdf-page[data-page="${targetPage}"]`)
+        if (target) {
+          appendRing(target)
+          return
+        }
+        if (attempts++ < 90) requestAnimationFrame(attach)
+      }
+      requestAnimationFrame(attach)
+      return
+    }
     const current = contentRef.current
     const target = current?.classList?.contains('rd-pdf-page')
       ? current
-      : current?.querySelector?.(`.rd-pdf-page[data-page="${page}"]`)
-    if (!target || !block?.bbox) return
-    const ring = document.createElement('div')
-    ring.className = 'rd-pdf-block-hl'
-    ring.style.left = `${block.bbox.x * 100}%`
-    ring.style.top = `${block.bbox.y * 100}%`
-    ring.style.width = `${block.bbox.w * 100}%`
-    ring.style.height = `${block.bbox.h * 100}%`
-    target.appendChild(ring)
-    // Scroll the ring, not the whole page: the page is already visible, while
-    // the highlighted paragraph can sit far below/above the viewport.
-    const reduceMotion = prefs.motion === 'off' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    requestAnimationFrame(() => {
-      scrollIntoViewCentered(ring, reduceMotion)
-    })
-    setTimeout(() => ring.remove(), 1800)
+      : current?.querySelector?.(`.rd-pdf-page[data-page="${targetPage}"]`)
+    appendRing(target)
   }
 
   const scrollReading = (direction) => {
@@ -9163,14 +9637,37 @@ function ReaderView(props) {
   }, [doc, page, chapter, layoutTick, translationMode])
 
   React.useEffect(() => {
-    if (!doc || doc.ext === '.pdf') return
+    if (!doc || (doc.ext === '.pdf' && !pdfScrollMode)) return undefined
     const main = readingScroller()
-    if (!main) return
-    const onScroll = () => updateReadingProgress()
+    if (!main) return undefined
+    let frame = 0
+    const onScroll = () => {
+      if (doc.ext !== '.pdf') {
+        updateReadingProgress()
+        return
+      }
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        // Switching back to the paged layout clamps the old scroll position
+        // to 0, which queues one more scroll event before this listener's
+        // cleanup runs. Ignore it: the scroll layout is already gone.
+        if (!main.querySelector('.rd-pdf-scroll')) return
+        const geometry = pdfGeometryRef.current
+        if (geometry) {
+          const next = pdfCurrentPage(geometry, main.scrollTop, viewportHeightOf(main))
+          setPage((current) => (current === next ? current : next))
+        }
+        updateReadingProgress()
+      })
+    }
     main.addEventListener('scroll', onScroll, { passive: true })
     onScroll()
-    return () => main.removeEventListener('scroll', onScroll)
-  }, [doc, chapter, layoutTick, translationMode])
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      main.removeEventListener('scroll', onScroll)
+    }
+  }, [doc, chapter, layoutTick, translationMode, pdfScrollMode])
 
   React.useEffect(() => {
     const hint = chapterScrollHint.current
@@ -9276,7 +9773,7 @@ function ReaderView(props) {
         if (typingTarget) return
         if ((event.key === ' ' || event.key === 'Spacebar') && buttonTarget) return
         event.preventDefault()
-        if (doc.ext === '.pdf') {
+        if (doc.ext === '.pdf' && !pdfScrollMode) {
           setPage(action === 'start' ? 1 : doc.pdf.numPages)
         } else {
           const main = readingScroller()
@@ -9288,7 +9785,7 @@ function ReaderView(props) {
         if (typingTarget) return
         if ((event.key === ' ' || event.key === 'Spacebar') && buttonTarget) return
         event.preventDefault()
-        if (doc.ext === '.pdf') {
+        if (doc.ext === '.pdf' && !pdfScrollMode) {
           const delta = action === 'next' ? 1 : -1
           const step = prefs.pdfSpread ? 2 : 1
           setPage((current) => Math.min(doc.pdf.numPages, Math.max(1, current + delta * step)))
@@ -9299,7 +9796,7 @@ function ReaderView(props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [doc, searchOpen, prefs.pageKeys, mapFullscreen, translationEdit])
+  }, [doc, searchOpen, prefs.pageKeys, prefs.pdfSpread, mapFullscreen, translationEdit, pdfScrollMode])
 
   React.useEffect(() => {
     const onPointerDown = (event) => {
@@ -9385,6 +9882,19 @@ function ReaderView(props) {
       setPage(Number.isFinite(position.page) ? Math.max(1, position.page) : 1)
       pendingScrollRef.current = Number.isFinite(options.scrollTop) && options.scrollTop > 0 ? options.scrollTop : null
       latestScrollRef.current = Number.isFinite(options.scrollTop) && options.scrollTop > 0 ? options.scrollTop : 0
+      pendingPdfAnchorRef.current = null
+      if (ext === '.pdf') {
+        const savedAnchor =
+          options.pdfAnchor && Number.isFinite(options.pdfAnchor.page) ? options.pdfAnchor : null
+        if (savedAnchor) {
+          pendingPdfAnchorRef.current = { anchor: savedAnchor }
+        } else if (Number.isFinite(position.page) && position.page > 0) {
+          pendingPdfAnchorRef.current = {
+            anchor: { page: Math.max(1, Math.round(position.page)), fraction: 0 },
+            pageTop: true,
+          }
+        }
+      }
       setDrawer(options.drawer || null)
       if (options.guideView === 'map' || options.guideView === 'list') setGuideView(options.guideView)
       setCards([])
@@ -9438,6 +9948,7 @@ function ReaderView(props) {
     writeSavedViewState(sessionId, null)
     latestViewRef.current = {}
     pendingScrollRef.current = null
+    pendingPdfAnchorRef.current = null
     restoredViewRef.current = true
     historyRef.current = null
     setRelink(null)
@@ -9484,6 +9995,7 @@ function ReaderView(props) {
         drawer: saved.drawer || null,
         guideView: saved.guideView,
         scrollTop: saved.scrollTop,
+        pdfAnchor: saved.pdfAnchor || null,
       },
     )
   }, [sessionId, entries, doc])
@@ -9531,13 +10043,51 @@ function ReaderView(props) {
   }
 
   React.useEffect(() => {
+    if (doc && doc.ext === '.pdf' && pdfScrollMode) {
+      // Continuous PDF: page turns happen mid-scroll. Wait for the scroll to
+      // settle before reporting the page + its context window to the host.
+      const timer = setTimeout(() => {
+        void reportCurrentPosition()
+      }, 700)
+      return () => clearTimeout(timer)
+    }
     const cancel = reportCurrentPosition()
     return cancel
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, docKey, chapter, page])
+  }, [sessionId, docKey, chapter, page, pdfScrollMode])
 
   React.useEffect(() => {
-    if (!doc || pendingScrollRef.current == null) return
+    if (!doc) return undefined
+    if (doc.ext === '.pdf' && pdfScrollMode) {
+      // Wait until page dimensions are real before restoring, otherwise the
+      // estimated slot heights would shift the position.
+      const pending = pendingPdfAnchorRef.current
+      if (!pending || !pdfSizes?.loaded) return undefined
+      let first = null
+      let second = null
+      first = requestAnimationFrame(() => {
+        second = requestAnimationFrame(() => {
+          if (pendingPdfAnchorRef.current !== pending) return
+          const main = readingScroller()
+          const geometry = pdfGeometryRef.current
+          if (!main || !geometry) return
+          const top = pending.pageTop
+            ? pdfScrollTopForPage(geometry, pending.anchor.page)
+            : pdfScrollTopForAnchor(geometry, pending.anchor, viewportHeightOf(main))
+          const previous = main.style.scrollBehavior
+          main.style.scrollBehavior = 'auto'
+          main.scrollTop = top
+          main.style.scrollBehavior = previous
+          pendingPdfAnchorRef.current = null
+          if (pending.pageTop) setPage(Math.min(doc.pdf.numPages, Math.max(1, pending.anchor.page)))
+        })
+      })
+      return () => {
+        if (first) cancelAnimationFrame(first)
+        if (second) cancelAnimationFrame(second)
+      }
+    }
+    if (pendingScrollRef.current == null) return undefined
     const target = pendingScrollRef.current
     let first = null
     let second = null
@@ -9559,13 +10109,13 @@ function ReaderView(props) {
       if (first) cancelAnimationFrame(first)
       if (second) cancelAnimationFrame(second)
     }
-  }, [doc, chapter, page])
+  }, [doc, chapter, page, pdfSizes, pdfScrollMode, zoom])
 
   React.useEffect(() => {
     if (!doc) return
     const timer = setTimeout(persistCurrentView, 200)
     return () => clearTimeout(timer)
-  }, [sessionId, doc ? doc.path : '', chapter, page, drawer, guideView])
+  }, [sessionId, doc ? doc.path : '', chapter, page, drawer, guideView, pdfScrollMode])
 
   React.useEffect(() => {
     if (!doc) return
@@ -9581,9 +10131,10 @@ function ReaderView(props) {
       clearTimeout(timer)
       timer = setTimeout(persistCurrentView, 250)
       // Text books have no page turns: scrolling is the only position change.
-      if (doc.ext !== '.pdf') {
+      // Continuous PDF gets the same settle debounce; paged PDF turns pages.
+      if (doc.ext !== '.pdf' || pdfScrollMode) {
         clearTimeout(reportTimer)
-        reportTimer = setTimeout(() => reportCurrentPosition(), 600)
+        reportTimer = setTimeout(() => reportCurrentPosition(), doc.ext === '.pdf' ? 700 : 600)
       }
     }
     // Scroll does not bubble; capture it at the reader root so the position is
@@ -9597,7 +10148,7 @@ function ReaderView(props) {
       main?.removeEventListener('scroll', onScroll)
       persistCurrentView()
     }
-  }, [doc, chapter, page])
+  }, [doc, chapter, page, pdfScrollMode])
 
   React.useEffect(() => () => persistCurrentView(), [])
 
@@ -9654,14 +10205,16 @@ function ReaderView(props) {
   const extractionContext = (range) => {
     const text = range ? String(range.toString()) : ''
     if (!range || !text.trim()) return { text, line: '', before: '', after: '' }
-    if (doc && doc.ext === '.pdf' && contentRef.current) {
-      const root = contentRef.current
+    if (doc && doc.ext === '.pdf') {
+      const startNode = range.startContainer
+      const startElement = startNode && (startNode.nodeType === 3 ? startNode.parentElement : startNode)
       const page =
-        root.classList && root.classList.contains('rd-pdf-page')
-          ? root
-          : root.closest
-            ? root.closest('.rd-pdf-page')
-            : null
+        (startElement && startElement.closest ? startElement.closest('.rd-pdf-page') : null) ||
+        (contentRef.current && contentRef.current.classList && contentRef.current.classList.contains('rd-pdf-page')
+          ? contentRef.current
+          : contentRef.current && contentRef.current.closest
+            ? contentRef.current.closest('.rd-pdf-page')
+            : null)
       if (page) {
         const spans = [...page.querySelectorAll('.rd-text-layer span')]
         const pageText = spans.map((span) => span.textContent || '').join(' ')
@@ -9813,6 +10366,45 @@ function ReaderView(props) {
     const quote = menu.range.toString()
     if (!quote) return
     if (doc.ext === '.pdf') {
+      const pages = Array.from(document.querySelectorAll('.rd-pdf-page'))
+      const rectsByPage = new Map()
+      for (const rect of Array.from(menu.range.getClientRects())) {
+        if (!rect || rect.width <= 0 || rect.height <= 0) continue
+        let best = null
+        let bestArea = 0
+        for (const element of pages) {
+          const base = element.getBoundingClientRect()
+          if (!base.width || !base.height) continue
+          const overlapW = Math.min(rect.right, base.right) - Math.max(rect.left, base.left)
+          const overlapH = Math.min(rect.bottom, base.bottom) - Math.max(rect.top, base.top)
+          if (overlapW <= 0 || overlapH <= 0) continue
+          const area = overlapW * overlapH
+          if (area > bestArea) {
+            bestArea = area
+            best = element
+          }
+        }
+        if (!best) continue
+        const base = best.getBoundingClientRect()
+        const pageNumber = Number(best.dataset.page)
+        if (!Number.isFinite(pageNumber) || pageNumber <= 0) continue
+        const list = rectsByPage.get(pageNumber) || []
+        list.push({
+          x: (rect.left - base.left) / base.width,
+          y: (rect.top - base.top) / base.height,
+          w: rect.width / base.width,
+          h: rect.height / base.height,
+        })
+        rectsByPage.set(pageNumber, list)
+      }
+      if (rectsByPage.size > 0) {
+        // A selection spanning several pages becomes one annotation per page:
+        // rects are page-relative, so a single annotation cannot cover both.
+        for (const [pageNumber, rects] of rectsByPage) {
+          addAnnotation({ id: uid(), kind: 'pdf', page: pageNumber, quote, rects, color, createdAt: Date.now() })
+        }
+        return
+      }
       const pageElement = menu.range.startContainer.parentElement?.closest('.rd-pdf-page')
       if (!pageElement) return
       const base = pageElement.getBoundingClientRect()
@@ -11277,9 +11869,20 @@ function ReaderView(props) {
   }
 
   React.useEffect(() => {
-    if (drawer !== 'translate' || !doc || doc.ext !== '.pdf') return
-    void translatePdfPage(page)
-  }, [drawer, page, translationLang, translationFrom])
+    if (drawer !== 'translate' || !doc || doc.ext !== '.pdf') return undefined
+    // Scrolling across pages fires this effect for every page it passes. Wait
+    // for the page to settle before starting a whole-page translation (and the
+    // follow-up prefetch), otherwise one flick through the book would queue a
+    // translation request per page.
+    if (!pdfScrollMode) {
+      void translatePdfPage(page)
+      return undefined
+    }
+    const timer = setTimeout(() => {
+      void translatePdfPage(page)
+    }, 650)
+    return () => clearTimeout(timer)
+  }, [drawer, page, translationLang, translationFrom, pdfScrollMode])
 
   const translateSelection = async () => {
     if (!menu) return
@@ -12131,10 +12734,11 @@ function ReaderView(props) {
         ),
       )
       if (doc.ext === '.pdf') {
-        const step = prefs.pdfSpread ? 2 : 1
-        const shown = prefs.pdfSpread && page + 1 <= doc.pdf.numPages ? `${page}-${page + 1}` : `${page}`
+        const spreadOn = !pdfScrollMode && Boolean(prefs.pdfSpread)
+        const step = spreadOn ? 2 : 1
+        const shown = spreadOn && page + 1 <= doc.pdf.numPages ? `${page}-${page + 1}` : `${page}`
         buttons.push(
-          h('button', { key: 'prev', className: 'rd-btn ghost', onClick: () => setPage((p) => Math.max(1, p - step)) }, '‹'),
+          h('button', { key: 'prev', className: 'rd-btn ghost', onClick: () => jumpToPdfPage(Math.max(1, page - step)) }, '‹'),
           h('input', {
             key: 'page-input',
             ref: pageInputRef,
@@ -12147,7 +12751,7 @@ function ReaderView(props) {
             onKeyDown: (event) => {
               if (event.key === 'Enter' && !isImeComposing(event)) {
                 const next = parsePageInput(event.target.value, doc.pdf.numPages)
-                if (next !== null) setPage(next)
+                if (next !== null) jumpToPdfPage(next)
                 event.target.blur()
               } else if (event.key === 'Escape') {
                 event.target.value = String(page)
@@ -12160,7 +12764,7 @@ function ReaderView(props) {
             { key: 'page', className: 'rd-muted', style: { fontSize: '12px' } },
             `${shown} / ${doc.pdf.numPages}`,
           ),
-          h('button', { key: 'next', className: 'rd-btn ghost', onClick: () => setPage((p) => Math.min(doc.pdf.numPages, p + step)) }, '›'),
+          h('button', { key: 'next', className: 'rd-btn ghost', onClick: () => jumpToPdfPage(Math.min(doc.pdf.numPages, page + step)) }, '›'),
         )
       }
       if (doc.ext === '.epub' || doc.ext === '.docx') {
@@ -12195,8 +12799,8 @@ function ReaderView(props) {
         )
       } else {
         buttons.push(
-          h('button', { key: 'zoom-', className: 'rd-btn ghost', onClick: () => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2))) }, '−'),
-          h('button', { key: 'zoom+', className: 'rd-btn ghost', onClick: () => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2))) }, '+'),
+          h('button', { key: 'zoom-', className: 'rd-btn ghost', onClick: () => applyPdfZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2))) }, '−'),
+          h('button', { key: 'zoom+', className: 'rd-btn ghost', onClick: () => applyPdfZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2))) }, '+'),
         )
       }
       buttons.push(
@@ -12377,6 +12981,8 @@ function ReaderView(props) {
         concepts: docConcepts,
         contentRef,
         spread: Boolean(prefs.pdfSpread),
+        layout: pdfLayoutMode(prefs),
+        geometry: pdfGeometry,
       })
     }
     const html = translationMode === 'only' ? translatedOnlyHtml : renderedHtml
@@ -13272,13 +13878,29 @@ function ReaderView(props) {
           ),
         ),
         row(
-          t('label.pdfSpread'),
-          h('input', {
-            type: 'checkbox',
-            checked: Boolean(prefs.pdfSpread),
-            onChange: (event) => changePrefs({ pdfSpread: event.target.checked }),
-          }),
+          t('label.pdfLayout'),
+          h(
+            'select',
+            {
+              className: 'rd-select',
+              value: pdfLayoutMode(prefs),
+              onChange: (event) => changePrefs({ pdfLayout: event.target.value }),
+            },
+            ['scroll', 'paged'].map((value) =>
+              h('option', { key: value, value }, t(`pdfLayout.${value}`)),
+            ),
+          ),
         ),
+        pdfScrollMode
+          ? null
+          : row(
+              t('label.pdfSpread'),
+              h('input', {
+                type: 'checkbox',
+                checked: Boolean(prefs.pdfSpread),
+                onChange: (event) => changePrefs({ pdfSpread: event.target.checked }),
+              }),
+            ),
         row(
           t('label.recentSent'),
           sentLog.length === 0

@@ -198,7 +198,10 @@ export const READER_CSS = `
 .rd-toast .rd-btn{margin-left:10px;height:24px}
 .rd-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:95;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:8px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .rd-pdf{display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 12px 60px}
-.rd-pdf-page{position:relative;box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff}
+.rd-pdf-page{position:relative;box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;flex:0 0 auto}
+.rd-pdf-scroll{position:relative;min-height:100%;box-sizing:border-box}
+.rd-pdf-placeholder{flex:0 0 auto;border-radius:3px;background:rgba(127,127,127,.06)}
+.rd-pdf-scroll .rd-pdf-page canvas{max-width:none}
 .rd-pdf-page canvas{display:block;max-width:100%}
 .rd-text-layer{position:absolute;inset:0;overflow:hidden;line-height:1;opacity:1}
 .rd-text-layer span{position:absolute;color:transparent;white-space:pre;cursor:text;transform-origin:0 0}

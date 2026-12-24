@@ -23,6 +23,7 @@ const files = [
   'src/client/epub.js',
   'src/client/docx.js',
   'src/client/pdf.js',
+  'src/client/pdf-layout.js',
   'src/client/concepts.js',
   'src/client/annotations.js',
   'src/client/menu.js',

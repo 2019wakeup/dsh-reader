@@ -53,7 +53,7 @@ await check('eval pipeline', async () => {
 
 await check('visual pipeline', async () => {
   command('visual', 'node eval/visual.mjs')
-  return '184 checks + baselines'
+  return '192 checks + baselines'
 })
 
 await check('translation eval', async () => {
